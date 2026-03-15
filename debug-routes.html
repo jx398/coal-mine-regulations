@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>路由调试工具</title>
+  <style>
+    body { font-family: monospace; padding: 20px; }
+    .section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; }
+    .title { font-weight: bold; font-size: 18px; margin-bottom: 10px; }
+    pre { background: #f5f5f5; padding: 10px; overflow-x: auto; }
+    button { padding: 10px 20px; margin: 5px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>Vue Pure Admin 路由调试工具</h1>
+
+  <div class="section">
+    <div class="title">1. 检查 localStorage 中的路由缓存</div>
+    <button onclick="checkLocalStorage()">检查缓存</button>
+    <button onclick="clearRouteCache()">清除路由缓存</button>
+    <pre id="localStorage-result"></pre>
+  </div>
+
+  <div class="section">
+    <div class="title">2. 检查当前路由配置</div>
+    <button onclick="checkCurrentRoute()">检查当前路由</button>
+    <pre id="route-result"></pre>
+  </div>
+
+  <div class="section">
+    <div class="title">3. 设备检测</div>
+    <button onclick="checkDevice()">检查设备类型</button>
+    <pre id="device-result"></pre>
+  </div>
+
+  <script>
+    function checkLocalStorage() {
+      const result = document.getElementById('localStorage-result');
+      const asyncRoutes = localStorage.getItem('async-routes');
+      const responsive = localStorage.getItem('responsive-storage');
+
+      result.textContent = `async-routes:\n${asyncRoutes ? JSON.stringify(JSON.parse(asyncRoutes), null, 2) : '(不存在)'}\n\n`;
+      result.textContent += `responsive-storage:\n${responsive || '(不存在)'}`;
+    }
+
+    function clearRouteCache() {
+      localStorage.removeItem('async-routes');
+      localStorage.removeItem('responsive-storage');
+      alert('路由缓存已清除！请刷新页面。');
+      checkLocalStorage();
+    }
+
+    function checkCurrentRoute() {
+      const result = document.getElementById('route-result');
+      result.textContent = '请在主应用页面的控制台运行以下代码：\n\n';
+      result.textContent += 'console.log("当前路由:", window.$router?.currentRoute?.value);\n';
+      result.textContent += 'console.log("所有路由:", window.$router?.getRoutes());\n';
+      result.textContent += 'console.log("regulations/list 路由:", window.$router?.getRoutes().find(r => r.path === "/regulations/list"));';
+    }
+
+    function checkDevice() {
+      const result = document.getElementById('device-result');
+      const ua = navigator.userAgent;
+      const isMobile = /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(ua);
+
+      result.textContent = `User Agent:\n${ua}\n\n`;
+      result.textContent += `是否移动设备: ${isMobile}\n`;
+      result.textContent += `屏幕宽度: ${window.innerWidth}px\n`;
+      result.textContent += `屏幕高度: ${window.innerHeight}px`;
+    }
+
+    // 自动检查
+    window.onload = function() {
+      checkLocalStorage();
+      checkDevice();
+    };
+  </script>
+</body>
+</html>

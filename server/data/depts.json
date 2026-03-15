@@ -1,0 +1,12 @@
+[
+  {"id":100,"name":"杭州总公司","parentId":0,"sort":0,"phone":"15888888888","principal":"张总","email":"hz@company.com","status":1,"type":1,"createTime":1605456000000,"remark":"这里是备注信息"},
+  {"id":101,"name":"郑州分公司","parentId":100,"sort":1,"phone":"15888888888","principal":"李总","email":"zz@company.com","status":1,"type":2,"createTime":1605456000000,"remark":"这里是备注信息"},
+  {"id":102,"name":"深圳分公司","parentId":100,"sort":2,"phone":"15888888888","principal":"王总","email":"sz@company.com","status":1,"type":2,"createTime":1605456000000,"remark":"这里是备注信息"},
+  {"id":103,"name":"研发部门","parentId":101,"sort":1,"phone":"15888888888","principal":"赵工","email":"rd@company.com","status":1,"type":3,"createTime":1605456000000,"remark":"这里是备注信息"},
+  {"id":104,"name":"市场部门","parentId":101,"sort":2,"phone":"15888888888","principal":"孙经","email":"mkt@company.com","status":1,"type":3,"createTime":1605456000000,"remark":"这里是备注信息"},
+  {"id":105,"name":"测试部门","parentId":101,"sort":3,"phone":"15888888888","principal":"钱测","email":"qa@company.com","status":0,"type":3,"createTime":1605456000000,"remark":"这里是备注信息"},
+  {"id":106,"name":"财务部门","parentId":101,"sort":4,"phone":"15888888888","principal":"周财","email":"fin@company.com","status":1,"type":3,"createTime":1605456000000,"remark":"这里是备注信息"},
+  {"id":107,"name":"运维部门","parentId":101,"sort":5,"phone":"15888888888","principal":"吴运","email":"ops@company.com","status":0,"type":3,"createTime":1605456000000,"remark":"这里是备注信息"},
+  {"id":108,"name":"市场部门","parentId":102,"sort":1,"phone":"15888888888","principal":"郑市","email":"mkt2@company.com","status":1,"type":3,"createTime":1605456000000,"remark":"这里是备注信息"},
+  {"id":109,"name":"财务部门","parentId":102,"sort":2,"phone":"15888888888","principal":"冯财","email":"fin2@company.com","status":1,"type":3,"createTime":1605456000000,"remark":"这里是备注信息"}
+]

@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>强制清除缓存</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 800px;
+      margin: 50px auto;
+      padding: 20px;
+      background: #f5f5f5;
+    }
+    .container {
+      background: white;
+      padding: 30px;
+      border-radius: 10px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+    }
+    h1 { color: #333; }
+    .step {
+      margin: 20px 0;
+      padding: 15px;
+      background: #f9f9f9;
+      border-left: 4px solid #4CAF50;
+    }
+    button {
+      background: #4CAF50;
+      color: white;
+      border: none;
+      padding: 15px 30px;
+      font-size: 16px;
+      border-radius: 5px;
+      cursor: pointer;
+      margin: 10px 5px;
+    }
+    button:hover { background: #45a049; }
+    button.danger { background: #f44336; }
+    button.danger:hover { background: #da190b; }
+    .result {
+      margin-top: 20px;
+      padding: 15px;
+      background: #e8f5e9;
+      border-radius: 5px;
+      display: none;
+    }
+    .error {
+      background: #ffebee;
+      color: #c62828;
+    }
+    pre {
+      background: #263238;
+      color: #aed581;
+      padding: 15px;
+      border-radius: 5px;
+      overflow-x: auto;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🔧 路由缓存清除工具</h1>
+
+    <div class="step">
+      <h3>步骤 1: 检查当前缓存</h3>
+      <button onclick="checkCache()">检查缓存</button>
+      <div id="cache-result" class="result"></div>
+    </div>
+
+    <div class="step">
+      <h3>步骤 2: 清除所有缓存</h3>
+      <button class="danger" onclick="clearAllCache()">清除所有缓存</button>
+      <div id="clear-result" class="result"></div>
+    </div>
+
+    <div class="step">
+      <h3>步骤 3: 重新加载页面</h3>
+      <button onclick="reloadPage()">重新加载主页面</button>
+    </div>
+
+    <div class="step">
+      <h3>手动清除方法</h3>
+      <p>如果自动清除无效，请按以下步骤操作：</p>
+      <ol>
+        <li>按 <code>Ctrl + Shift + Delete</code> (Windows) 或 <code>Cmd + Shift + Delete</code> (Mac)</li>
+        <li>选择"全部时间"</li>
+        <li>勾选"缓存的图片和文件"和"Cookie 及其他网站数据"</li>
+        <li>点击"清除数据"</li>
+        <li>关闭所有浏览器窗口</li>
+        <li>重新打开浏览器访问 <code>http://127.0.0.1:8848</code></li>
+      </ol>
+    </div>
+
+    <div class="step">
+      <h3>开发者工具检查</h3>
+      <p>在主页面按 F12，然后在控制台运行：</p>
+      <pre>// 检查当前路由
+console.log('当前路由:', window.$router?.currentRoute?.value);
+
+// 检查 regulations/list 路由配置
+const route = window.$router?.getRoutes().find(r => r.path === '/regulations/list');
+console.log('regulations/list 路由:', route);
+console.log('组件:', route?.components);
+
+// 检查设备类型
+console.log('User Agent:', navigator.userAgent);
+console.log('是否移动设备:', /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(navigator.userAgent));
+
+// 清除缓存并重新加载
+localStorage.clear();
+sessionStorage.clear();
+location.reload();</pre>
+    </div>
+  </div>
+
+  <script>
+    function checkCache() {
+      const result = document.getElementById('cache-result');
+      result.style.display = 'block';
+      result.className = 'result';
+
+      const items = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        items.push(`${key}: ${localStorage.getItem(key).substring(0, 100)}...`);
+      }
+
+      result.innerHTML = `
+        <h4>LocalStorage 内容 (${localStorage.length} 项):</h4>
+        <pre>${items.join('\n\n')}</pre>
+      `;
+    }
+
+    function clearAllCache() {
+      const result = document.getElementById('clear-result');
+      result.style.display = 'block';
+
+      try {
+        // 清除 localStorage
+        const localCount = localStorage.length;
+        localStorage.clear();
+
+        // 清除 sessionStorage
+        const sessionCount = sessionStorage.length;
+        sessionStorage.clear();
+
+        // 清除 IndexedDB
+        if (window.indexedDB) {
+          indexedDB.databases().then(dbs => {
+            dbs.forEach(db => {
+              indexedDB.deleteDatabase(db.name);
+            });
+          });
+        }
+
+        result.className = 'result';
+        result.innerHTML = `
+          <h4>✅ 缓存清除成功！</h4>
+          <p>已清除:</p>
+          <ul>
+            <li>LocalStorage: ${localCount} 项</li>
+            <li>SessionStorage: ${sessionCount} 项</li>
+            <li>IndexedDB: 已请求清除</li>
+          </ul>
+          <p><strong>请点击"重新加载主页面"按钮</strong></p>
+        `;
+      } catch (e) {
+        result.className = 'result error';
+        result.innerHTML = `<h4>❌ 清除失败</h4><p>${e.message}</p>`;
+      }
+    }
+
+    function reloadPage() {
+      // 尝试打开主页面
+      const mainUrl = 'http://127.0.0.1:8848/#/regulations/list';
+      window.open(mainUrl, '_blank');
+
+      // 或者如果在同一个窗口
+      if (window.location.hostname === '127.0.0.1') {
+        window.location.href = '/#/regulations/list';
+        window.location.reload(true);
+      }
+    }
+
+    // 页面加载时自动检查
+    window.onload = function() {
+      checkCache();
+    };
+  </script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+[
+  {
+    "id": 1,
+    "username": "admin",
+    "password": "admin123",
+    "nickname": "小铭",
+    "avatar": "https://avatars.githubusercontent.com/u/44761321",
+    "phone": "15888886789",
+    "email": "pureadmin@163.com",
+    "sex": 0,
+    "status": 1,
+    "roles": ["admin"],
+    "permissions": ["*:*:*"],
+    "accessToken": "eyJhbGciOiJIUzUxMiJ9.admin",
+    "refreshToken": "eyJhbGciOiJIUzUxMiJ9.adminRefresh",
+    "expires": "2030/10/30 00:00:00",
+    "dept": { "id": 103, "name": "研发部门" },
+    "remark": "管理员",
+    "description": "一个热爱开源的前端工程师",
+    "createTime": 1605456000000
+  },
+  {
+    "id": 2,
+    "username": "common",
+    "password": "common123",
+    "nickname": "小林",
+    "avatar": "https://avatars.githubusercontent.com/u/52823142",
+    "phone": "18288882345",
+    "email": "common@163.com",
+    "sex": 1,
+    "status": 1,
+    "roles": ["common"],
+    "permissions": ["permission:btn:add", "permission:btn:edit"],
+    "accessToken": "eyJhbGciOiJIUzUxMiJ9.common",
+    "refreshToken": "eyJhbGciOiJIUzUxMiJ9.commonRefresh",
+    "expires": "2030/10/30 00:00:00",
+    "dept": { "id": 105, "name": "测试部门" },
+    "remark": "普通用户",
+    "description": "普通用户",
+    "createTime": 1605456000000
+  }
+]
