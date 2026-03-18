@@ -27,6 +27,15 @@ module.exports = function registerUploadRoutes(app, db) {
 
   const upload = multer({
     storage,
+    limits: { fileSize: 500 * 1024 * 1024 }, // 500MB（视频等大文件）
+    fileFilter: (_req, file, cb) => {
+      // 允许所有常见文件类型
+      cb(null, true);
+    }
+  });
+
+  const uploadDoc = multer({
+    storage,
     limits: { fileSize: 20 * 1024 * 1024 }, // 20MB
     fileFilter: (_req, file, cb) => {
       const allowed = [
@@ -40,8 +49,18 @@ module.exports = function registerUploadRoutes(app, db) {
     }
   });
 
-  /* ── POST /upload/attach — 上传附件 ── */
-  app.post('/upload/attach', upload.single('file'), (req, res) => {
+  /* ── POST /upload/attach — 上传附件（文档/图片，20MB限制） ── */
+  app.post('/upload/attach', uploadDoc.single('file'), (req, res) => {
+    if (!req.file) return res.json({ code: 10001, message: '未收到文件', data: {} });
+    const url = `/uploads/${req.file.filename}`;
+    res.json({
+      code: 0, message: '上传成功',
+      data: { url, filename: req.file.originalname, size: req.file.size }
+    });
+  });
+
+  /* ── POST /upload/resource — 上传知识库资源（不限类型，500MB） ── */
+  app.post('/upload/resource', upload.single('file'), (req, res) => {
     if (!req.file) return res.json({ code: 10001, message: '未收到文件', data: {} });
     const url = `/uploads/${req.file.filename}`;
     res.json({

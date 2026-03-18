@@ -1,16 +1,12 @@
 #!/usr/bin/env bash
 # ============================================================
 #  dev.sh — 煤矿法律法规管理系统 前后端管理脚本
-#  用法：
-#    ./dev.sh start    启动前后端
-#    ./dev.sh stop     停止前后端
-#    ./dev.sh restart  重启前后端
-#    ./dev.sh status   查看运行状态
-#    ./dev.sh log      查看后端日志（实时）
+#  用法：./dev.sh {start|stop|restart|status|log}
 # ============================================================
 
-set -euo pipefail
+set -uo pipefail  # 启用严格模式，发现未定义变量即报错
 
+# ── 路径配置 ──────────────────────────────────────────────
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 SERVER_DIR="$ROOT/server"
 PID_DIR="$ROOT/.pids"
@@ -21,7 +17,7 @@ FRONTEND_LOG="$PID_DIR/frontend.log"
 
 mkdir -p "$PID_DIR"
 
-# ── 颜色 ──────────────────────────────────────────────────
+# ── 颜色输出 ──────────────────────────────────────────────
 GREEN="\033[0;32m"
 YELLOW="\033[1;33m"
 RED="\033[0;31m"
@@ -34,19 +30,43 @@ err()  { echo -e "${RED}[✗]${NC} $*" >&2; }
 info() { echo -e "${CYAN}[i]${NC} $*"; }
 
 # ── 工具函数 ──────────────────────────────────────────────
+
+# 检查进程是否在运行
 is_running() {
   local pidfile="$1"
-  [[ -f "$pidfile" ]] && kill -0 "$(cat "$pidfile")" 2>/dev/null
+  if [[ -f "$pidfile" ]]; then
+    local pid
+    pid=$(cat "$pidfile")
+    kill -0 "$pid" 2>/dev/null
+  else
+    return 1
+  fi
 }
 
+# 强制杀死占用特定端口的进程 (核心改进)
+kill_port_process() {
+  local port="$1"
+  local proc_name="$2"
+  # 使用 lsof 查找 PID
+  local pid
+  pid=$(lsof -t -i:"$port" 2>/dev/null) || pid=""
+
+  if [[ -n "$pid" ]]; then
+    warn "检测到端口 $port 被占用 (PID: $pid)，正在清理旧的 $proc_name..."
+    kill -9 "$pid" 2>/dev/null || true
+    sleep 0.5
+  fi
+}
+
+# 根据 PID 文件停止进程 (修复了 name 变量未定义的问题)
 kill_pid() {
   local pidfile="$1"
-  local name="$2"
+  local proc_name="$2"
   if is_running "$pidfile"; then
     local pid
     pid=$(cat "$pidfile")
-    kill "$pid" 2>/dev/null && warn "已停止 $name (PID $pid)"
-    # 等待最多 5 秒
+    kill "$pid" 2>/dev/null && warn "已发送停止信号给 $proc_name (PID $pid)"
+
     local i=0
     while kill -0 "$pid" 2>/dev/null && (( i < 10 )); do
       sleep 0.5; (( i++ ))
@@ -54,111 +74,101 @@ kill_pid() {
     kill -9 "$pid" 2>/dev/null || true
     rm -f "$pidfile"
   else
-    warn "$name 未在运行"
-    rm -f "$pidfile"
+    rm -f "$pidfile" 2>/dev/null || true
   fi
 }
 
-# ── start ─────────────────────────────────────────────────
+# ── 指令实现 ──────────────────────────────────────────────
+
 do_start() {
-  # 后端
+  info "正在预检端口占用情况..."
+  kill_port_process 5320 "后端"
+  kill_port_process 8848 "前端"
+
+  # 启动后端
   if is_running "$BACKEND_PID"; then
     warn "后端已在运行 (PID $(cat "$BACKEND_PID"))"
   else
-    info "启动后端服务 (node falv.cjs)…"
+    info "正在启动后端服务 (node falv.cjs)..."
     cd "$SERVER_DIR"
     nohup node falv.cjs >>"$BACKEND_LOG" 2>&1 &
     echo $! > "$BACKEND_PID"
     sleep 1
     if is_running "$BACKEND_PID"; then
-      log "后端已启动 (PID $(cat "$BACKEND_PID"))，端口 5320"
-      log "后端日志：$BACKEND_LOG"
+      log "后端启动成功 (PID $(cat "$BACKEND_PID"))，端口 5320"
     else
-      err "后端启动失败，请查看日志：$BACKEND_LOG"
-      exit 1
+      err "后端启动失败，请检查日志：$BACKEND_LOG"
     fi
     cd "$ROOT"
   fi
 
-  # 前端
+  # 启动前端
   if is_running "$FRONTEND_PID"; then
     warn "前端已在运行 (PID $(cat "$FRONTEND_PID"))"
   else
-    info "启动前端开发服务器 (pnpm dev)…"
-    cd "$ROOT"
+    info "正在启动前端开发服务器 (pnpm dev)..."
     nohup pnpm dev >>"$FRONTEND_LOG" 2>&1 &
     echo $! > "$FRONTEND_PID"
     sleep 3
     if is_running "$FRONTEND_PID"; then
-      log "前端已启动 (PID $(cat "$FRONTEND_PID"))，端口 8848"
-      log "前端日志：$FRONTEND_LOG"
+      log "前端启动成功 (PID $(cat "$FRONTEND_PID"))，端口 8848"
     else
-      err "前端启动失败，请查看日志：$FRONTEND_LOG"
-      exit 1
+      err "前端启动失败，请检查日志：$FRONTEND_LOG"
     fi
   fi
 
   echo ""
-  log "全部启动完成！"
-  info "前端地址：http://localhost:8848"
-  info "后端地址：http://localhost:5320"
+  log "所有服务已准备就绪！"
+  info "前端访问：http://localhost:8848"
+  info "后端 API：http://localhost:5320"
 }
 
-# ── stop ──────────────────────────────────────────────────
 do_stop() {
-  info "停止前端…"
+  info "正在停止服务..."
   kill_pid "$FRONTEND_PID" "前端"
-
-  info "停止后端…"
   kill_pid "$BACKEND_PID" "后端"
-
-  log "全部已停止"
+  # 二次确认：根据端口强杀残留进程
+  kill_port_process 5320 "后端"
+  kill_port_process 8848 "前端"
+  log "服务已停止"
 }
 
-# ── restart ───────────────────────────────────────────────
 do_restart() {
-  info "重启中…"
+  info "正在执行强制重启..."
   do_stop
   sleep 1
   do_start
 }
 
-# ── status ────────────────────────────────────────────────
 do_status() {
-  echo ""
-  echo -e "${CYAN}═══════════════════════════════${NC}"
-  echo -e "${CYAN}  服务运行状态${NC}"
+  echo -e "\n${CYAN}═══════════════════════════════${NC}"
+  echo -e "  煤矿法律法规系统 运行状态"
   echo -e "${CYAN}═══════════════════════════════${NC}"
 
-  if is_running "$BACKEND_PID"; then
-    echo -e "  后端   ${GREEN}● 运行中${NC}  PID=$(cat "$BACKEND_PID")  http://localhost:5320"
+  if lsof -i:5320 >/dev/null 2>&1; then
+    echo -e "  后端服务 (5320)：${GREEN}● 运行中${NC}"
   else
-    echo -e "  后端   ${RED}○ 已停止${NC}"
+    echo -e "  后端服务 (5320)：${RED}○ 已停止${NC}"
   fi
 
-  if is_running "$FRONTEND_PID"; then
-    echo -e "  前端   ${GREEN}● 运行中${NC}  PID=$(cat "$FRONTEND_PID")  http://localhost:8848"
+  if lsof -i:8848 >/dev/null 2>&1; then
+    echo -e "  前端服务 (8848)：${GREEN}● 运行中${NC}"
   else
-    echo -e "  前端   ${RED}○ 已停止${NC}"
+    echo -e "  前端服务 (8848)：${RED}○ 已停止${NC}"
   fi
-
-  echo -e "${CYAN}═══════════════════════════════${NC}"
-  echo ""
+  echo -e "${CYAN}═══════════════════════════════${NC}\n"
 }
 
-# ── log ───────────────────────────────────────────────────
 do_log() {
   local target="${2:-backend}"
   if [[ "$target" == "frontend" || "$target" == "front" || "$target" == "f" ]]; then
-    info "前端日志（Ctrl+C 退出）："
     tail -f "$FRONTEND_LOG"
   else
-    info "后端日志（Ctrl+C 退出）："
     tail -f "$BACKEND_LOG"
   fi
 }
 
-# ── 入口 ──────────────────────────────────────────────────
+# ── 脚本入口 ──────────────────────────────────────────────
 CMD="${1:-help}"
 
 case "$CMD" in
@@ -168,15 +178,6 @@ case "$CMD" in
   status)  do_status ;;
   log)     do_log "$@" ;;
   help|*)
-    echo ""
-    echo -e "${CYAN}用法：$0 <command>${NC}"
-    echo ""
-    echo "  start            启动前端 + 后端"
-    echo "  stop             停止前端 + 后端"
-    echo "  restart          重启前端 + 后端"
-    echo "  status           查看运行状态"
-    echo "  log              查看后端日志（实时）"
-    echo "  log frontend     查看前端日志（实时）"
-    echo ""
+    echo -e "\n用法：$0 {start|stop|restart|status|log}\n"
     ;;
 esac

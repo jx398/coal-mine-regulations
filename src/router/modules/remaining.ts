@@ -92,6 +92,85 @@ export default [
     component: () => import("@/views/debug-route.vue"),
     meta: { title: "路由调试", showLink: false }
   },
+  // 详情/编辑/预览页：需要在 Layout 框架内渲染，但不能再新增一个重复的 "/" 根路由
+  {
+    path: "/regulations/detail/:id",
+    component: Layout,
+    meta: { showLink: false },
+    children: [
+      {
+        path: "",
+        name: "RegulationDetail",
+        component: () => import("@/views/regulations/detail-page.vue"),
+        meta: { title: "法规详情", showLink: false, hiddenTag: true }
+      }
+    ]
+  },
+  {
+    path: "/regulations/new",
+    component: Layout,
+    meta: { showLink: false },
+    children: [
+      {
+        path: "",
+        name: "RegulationNew",
+        component: () => import("@/views/regulations/form-page.vue"),
+        meta: { title: "新增法规", showLink: false, hiddenTag: true }
+      }
+    ]
+  },
+  {
+    path: "/regulations/edit/:id",
+    component: Layout,
+    meta: { showLink: false },
+    children: [
+      {
+        path: "",
+        name: "RegulationEdit",
+        component: () => import("@/views/regulations/form-page.vue"),
+        meta: { title: "编辑法规", showLink: false, hiddenTag: true }
+      }
+    ]
+  },
+  {
+    path: "/knowledge/resource/:type/:id",
+    component: Layout,
+    meta: { showLink: false },
+    children: [
+      {
+        path: "",
+        name: "KbResourceDetail",
+        component: () => import("@/views/knowledge/kb-resource-detail-page.vue"),
+        meta: { title: "资源预览", showLink: false, hiddenTag: true }
+      }
+    ]
+  },
+  {
+    path: "/knowledge/resource/:type/new",
+    component: Layout,
+    meta: { showLink: false },
+    children: [
+      {
+        path: "",
+        name: "KbResourceNew",
+        component: () => import("@/views/knowledge/kb-resource-form-page.vue"),
+        meta: { title: "新增资源", showLink: false, hiddenTag: true }
+      }
+    ]
+  },
+  {
+    path: "/knowledge/resource/:type/edit/:id",
+    component: Layout,
+    meta: { showLink: false },
+    children: [
+      {
+        path: "",
+        name: "KbResourceEdit",
+        component: () => import("@/views/knowledge/kb-resource-form-page.vue"),
+        meta: { title: "编辑资源", showLink: false, hiddenTag: true }
+      }
+    ]
+  },
   // 下面是一个无layout菜单的例子（一个全屏空白页面），因为这种情况极少发生，所以只需要在前端配置即可（配置路径：src/router/modules/remaining.ts）
   {
     path: "/empty",

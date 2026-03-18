@@ -39,9 +39,9 @@ watch(
   val => {
     if (!val) {
       nextTick(() => {
-        const wrapper = document.querySelector(
-          ".system-menu-table .el-table__body-wrapper tbody"
-        ) as HTMLElement;
+        // pure-table 暴露 getTableRef() 获取原始 el-table 实例
+        const elTable = tableRef.value?.getTableRef();
+        const wrapper = elTable?.$el?.querySelector(".el-table__body tbody") as HTMLElement;
         if (wrapper) initRowDrag(wrapper);
       });
     }

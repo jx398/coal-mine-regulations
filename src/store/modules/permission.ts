@@ -25,15 +25,21 @@ export const usePermissionStore = defineStore("pure-permission", {
   }),
   actions: {
     /** 组装整体路由生成的菜单 */
-    handleWholeMenus(routes: any[], showLinkMap?: Record<string, boolean>) {
+    handleWholeMenus(routes: any[], showLinkMap?: Record<string, boolean>, rankMap?: Record<string, number>) {
       // 深度克隆，避免 applyMap 污染 constantMenus 的原始对象引用
       const combined = cloneDeep(this.constantMenus).concat(cloneDeep(routes));
-      if (showLinkMap) {
+      if (showLinkMap || rankMap) {
         function applyMap(nodes: any[]) {
           nodes.forEach(node => {
-            if (node.path && node.path in showLinkMap) {
-              if (!node.meta) node.meta = {};
-              node.meta.showLink = showLinkMap[node.path];
+            if (node.path) {
+              if (showLinkMap && node.path in showLinkMap) {
+                if (!node.meta) node.meta = {};
+                node.meta.showLink = showLinkMap[node.path];
+              }
+              if (rankMap && node.path in rankMap) {
+                if (!node.meta) node.meta = {};
+                node.meta.rank = rankMap[node.path];
+              }
             }
             if (node.children?.length) applyMap(node.children);
           });

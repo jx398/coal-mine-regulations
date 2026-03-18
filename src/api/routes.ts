@@ -17,3 +17,11 @@ export const getMenuShowLinkMap = () => {
     "/menu/showlink-map"
   );
 };
+
+/** 获取所有菜单 path -> rank 的映射，用于同步静态路由的排序 */
+export const getMenuRankMap = () => {
+  return http.request<{ code: number; message: string; data: Record<string, number> }>(
+    "get",
+    "/menu/rank-map"
+  );
+};

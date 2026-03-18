@@ -28,7 +28,9 @@ export interface CategoryItem {
   name: string;
   sort?: number;
   remark?: string;
+  parentId?: number;
   createTime?: number;
+  children?: CategoryItem[];
 }
 
 type ResultList = {
@@ -90,6 +92,11 @@ export const deleteRegulation = (id: number) => {
 /** 获取分类列表 */
 export const getCategoryList = () => {
   return http.request<ResultCategories>("get", "/regulation-categories");
+};
+
+/** 获取分类树形列表 */
+export const getCategoryTree = () => {
+  return http.request<ResultCategories>("get", "/regulation-categories", { params: { tree: 1 } });
 };
 
 /** 新增分类 */

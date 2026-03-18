@@ -34,6 +34,7 @@ const props = withDefaults(defineProps<FormProps>(), {
     leaveTransition: "",
     activePath: "",
     auths: "",
+    roles: "",
     frameSrc: "",
     frameLoading: true,
     keepAlive: false,
@@ -227,6 +228,16 @@ defineExpose({ getRef });
             v-model="newFormInline.auths"
             clearable
             placeholder="请输入权限标识"
+          />
+        </el-form-item>
+      </re-col>
+
+      <re-col :value="12" :xs="24" :sm="24">
+        <el-form-item label="角色权限">
+          <el-input
+            v-model="newFormInline.roles"
+            clearable
+            placeholder="角色标识，多个用逗号分隔，留空表示所有人可见"
           />
         </el-form-item>
       </re-col>

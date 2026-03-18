@@ -99,7 +99,8 @@ function createTables() {
       hiddenTag       INTEGER DEFAULT 0,
       fixedTag        INTEGER DEFAULT 0,
       showLink        INTEGER DEFAULT 1,
-      showParent      INTEGER DEFAULT 0
+      showParent      INTEGER DEFAULT 0,
+      roles           TEXT    DEFAULT ''
     );
     CREATE TABLE IF NOT EXISTS async_routes (
       id   INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -223,6 +224,28 @@ function createTables() {
       createdBy    TEXT,
       createTime   INTEGER,
       updateTime   INTEGER
+    );
+
+    /* ── 知识库表 ── */
+    CREATE TABLE IF NOT EXISTS kb_books (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, author TEXT, category TEXT,
+      description TEXT, fileUrl TEXT, fileName TEXT, fileSize INTEGER, coverUrl TEXT,
+      sort INTEGER DEFAULT 0, status INTEGER DEFAULT 1, createdBy TEXT, createTime INTEGER, updateTime INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS kb_courseware (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, author TEXT, category TEXT,
+      description TEXT, fileUrl TEXT, fileName TEXT, fileSize INTEGER, coverUrl TEXT,
+      sort INTEGER DEFAULT 0, status INTEGER DEFAULT 1, createdBy TEXT, createTime INTEGER, updateTime INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS kb_videos (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, author TEXT, category TEXT,
+      description TEXT, fileUrl TEXT, fileName TEXT, fileSize INTEGER, duration INTEGER, coverUrl TEXT,
+      sort INTEGER DEFAULT 0, status INTEGER DEFAULT 1, createdBy TEXT, createTime INTEGER, updateTime INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS kb_audios (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, author TEXT, category TEXT,
+      description TEXT, fileUrl TEXT, fileName TEXT, fileSize INTEGER, duration INTEGER, coverUrl TEXT,
+      sort INTEGER DEFAULT 0, status INTEGER DEFAULT 1, createdBy TEXT, createTime INTEGER, updateTime INTEGER
     );
   `);
   console.log('[db] 所有数据表创建完成');
@@ -473,12 +496,95 @@ function seedData() {
     console.log('[seed] falv_regulations 完成');
   }
 
+  // 修复知识库菜单的组件路径（从通用组件改为特定类型组件）
+  try {
+    const updates = [
+      { id: 7051, component: 'views/knowledge/books-manage' },
+      { id: 7052, component: 'views/knowledge/books-browse' },
+      { id: 7061, component: 'views/knowledge/courseware-manage' },
+      { id: 7062, component: 'views/knowledge/courseware-browse' },
+      { id: 7071, component: 'views/knowledge/videos-manage' },
+      { id: 7072, component: 'views/knowledge/videos-browse' },
+      { id: 7081, component: 'views/knowledge/audios-manage' },
+      { id: 7082, component: 'views/knowledge/audios-browse' }
+    ];
+    const updateStmt = db.prepare('UPDATE menus SET component = ? WHERE id = ?');
+    for (const u of updates) {
+      updateStmt.run(u.component, u.id);
+    }
+    console.log('[seed] 知识库菜单组件路径已修复');
+  } catch (err) {
+    console.log('[seed] 知识库菜单组件路径修复失败:', err.message);
+  }
+
   console.log('[seed] 全部初始化完成');
 }
 
 // ─── 初始化 ───────────────────────────────────────────────────────────────────
 createTables();
+// 迁移：给 menus 表加 roles 列（已有数据库兼容）
+try { db.prepare("ALTER TABLE menus ADD COLUMN roles TEXT DEFAULT ''").run(); } catch(e) {}
+// 迁移：给 kb_books 表加 duration 列（已有数据库兼容）
+try { db.prepare('ALTER TABLE kb_books ADD COLUMN duration INTEGER DEFAULT 0').run(); } catch(e) {}
 seedData();
+
+// ─── 自动迁移：知识库菜单 ────────────────────────────────────────────────────
+try {
+  // 静态路由顶级菜单（rank 1-27）
+  const staticMenus = [
+    { id: 1,  parentId: null, name: 'ChatAi',          title: 'chat-ai',      path: '/chatai',      component: '', icon: 'ri:chat-search-line',   rank: 1  },
+    { id: 2,  parentId: null, name: 'VueFlow',         title: '流程图',       path: '/vue-flow',    component: '', icon: 'ri:mind-map',           rank: 2  },
+    { id: 3,  parentId: null, name: 'Ganttastic',      title: '甘特图',       path: '/ganttastic',  component: '', icon: 'ep:calendar',           rank: 3  },
+    { id: 4,  parentId: null, name: 'PureComponents',  title: '组件',         path: '/components',  component: '', icon: 'ep:menu',               rank: 4  },
+    { id: 5,  parentId: null, name: 'PureAble',        title: '功能',         path: '/able',        component: '', icon: 'ri:ubuntu-fill',        rank: 5  },
+    { id: 6,  parentId: null, name: 'PureTable',       title: '表格',         path: '/table',       component: '', icon: 'ri:table-line',         rank: 6  },
+    { id: 7,  parentId: null, name: 'PureForm',        title: '表单',         path: '/form',        component: '', icon: 'ri:file-list-2-line',   rank: 7  },
+    { id: 8,  parentId: null, name: 'PureList',        title: '列表',         path: '/list',        component: '', icon: 'ri:list-check',         rank: 8  },
+    { id: 9,  parentId: null, name: 'PureResult',      title: '结果页',       path: '/result',      component: '', icon: 'ri:checkbox-circle-line',rank: 9  },
+    { id: 10, parentId: null, name: 'PureError',       title: '异常页面',     path: '/error',       component: '', icon: 'ri:information-line',   rank: 10 },
+    { id: 12, parentId: null, name: 'PureNested',      title: '多级菜单',     path: '/nested',      component: '', icon: 'ep:grid',               rank: 12 },
+    { id: 18, parentId: null, name: 'PureCodemirror',  title: '代码编辑器',   path: '/codemirror',  component: '', icon: 'ri:code-s-slash-line',  rank: 18 },
+    { id: 19, parentId: null, name: 'PureMarkdown',    title: 'Markdown',     path: '/markdown',    component: '', icon: 'ri:markdown-line',      rank: 19 },
+    { id: 20, parentId: null, name: 'PureEditor',      title: '编辑器',       path: '/editor',      component: '', icon: 'ri:edit-2-line',        rank: 20 },
+    { id: 21, parentId: null, name: 'PureFlowchart',   title: '流程图',       path: '/flow-chart',  component: '', icon: 'ri:git-branch-line',    rank: 21 },
+    { id: 22, parentId: null, name: 'PureFormDesign',  title: '表单设计器',   path: '/form-design', component: '', icon: 'ri:drag-move-2-line',   rank: 22 },
+    { id: 23, parentId: null, name: 'PureBoard',       title: '看板',         path: '/board',       component: '', icon: 'ri:artboard-line',      rank: 23 },
+    { id: 24, parentId: null, name: 'PurePpt',         title: 'PPT',          path: '/ppt',         component: '', icon: 'ri:file-ppt-line',      rank: 24 },
+    { id: 25, parentId: null, name: 'PureMind',        title: '思维导图',     path: '/mind-map',    component: '', icon: 'ri:mind-map',           rank: 25 },
+    { id: 26, parentId: null, name: 'PureGuide',       title: '引导页',       path: '/guide',       component: '', icon: 'ri:bookmark-line',      rank: 26 },
+    { id: 27, parentId: null, name: 'PureMenuoverflow',title: '菜单溢出',     path: '/menuoverflow',component: '', icon: 'ep:menu',               rank: 27 },
+    { id: 17, parentId: null, name: 'About',           title: '关于',         path: '/about',       component: '', icon: 'ri:file-info-line',     rank: 17 },
+  ];
+  const ins = db.prepare(`INSERT OR IGNORE INTO menus(id,parentId,name,title,path,component,icon,rank,showLink) VALUES(?,?,?,?,?,?,?,?,1)`);
+  const upd = db.prepare(`UPDATE menus SET title=?, icon=?, name=? WHERE id=? AND title LIKE 'menus.%'`);
+  for (const m of staticMenus) {
+    ins.run(m.id, m.parentId, m.name, m.title, m.path, m.component, m.icon, m.rank);
+    upd.run(m.title, m.icon, m.name, m.id);
+  }
+
+  // 确保知识库顶级菜单存在
+  db.prepare(`INSERT OR IGNORE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(700,NULL,'KnowledgeBase','知识库','/knowledge','','ri:book-2-line',29)`).run();
+  // 书籍 — 二级菜单直接显示浏览页，无三级
+  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(705,700,'KnowledgeBooks','书籍（PDF）','/knowledge/books','views/knowledge/books-browse','ri:file-pdf-2-line',20)`).run();
+  // 删除原三级菜单
+  db.prepare('DELETE FROM menus WHERE id IN (7051,7052,7061,7062,7071,7072,7081,7082)').run();
+  // 课件 — 二级直接显示浏览页
+  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(706,700,'KnowledgeCourseware','课件','/knowledge/courseware','views/knowledge/courseware-browse','ri:slideshow-2-line',30)`).run();
+  // 视频 — 二级直接显示浏览页
+  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(707,700,'KnowledgeVideos','视频','/knowledge/videos','views/knowledge/videos-browse','ri:video-line',40)`).run();
+  // 音频 — 二级直接显示浏览页
+  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(708,700,'KnowledgeAudios','音频','/knowledge/audios','views/knowledge/audios-browse','ri:headphone-line',50)`).run();
+  // 法律法规 — 顶级二级菜单，直接显示法规列表（参照 regulations/index.vue 风格）
+  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(709,700,'KnowledgeRegulations','法律法规','/knowledge/regulations','views/knowledge/regulations-list','ri:scales-line',60)`).run();
+  // 法律法规下：仅法规管理
+  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(7091,709,'KnowledgeRegulationsManage','法规管理','/knowledge/regulations/manage','views/knowledge/regulations-manage','ri:file-text-line',10)`).run();
+  // 各资源管理移到煤矿法律法规(id=600)下
+  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(7092,600,'KnowledgeBooksManage','书籍管理','/knowledge/books/manage','views/knowledge/books-manage','ri:file-pdf-2-line',20)`).run();
+  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(7093,600,'KnowledgeCoursewareManage','课件管理','/knowledge/courseware/manage','views/knowledge/courseware-manage','ri:slideshow-2-line',30)`).run();
+  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(7094,600,'KnowledgeVideosManage','视频管理','/knowledge/videos/manage','views/knowledge/videos-manage','ri:video-line',40)`).run();
+  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(7095,600,'KnowledgeAudiosManage','音频管理','/knowledge/audios/manage','views/knowledge/audios-manage','ri:headphone-line',50)`).run();
+  console.log('[migrate] 知识库菜单已同步');
+} catch(e) { console.warn('[migrate] 知识库菜单同步失败:', e.message); }
 
 // ─── Express ─────────────────────────────────────────────────────────────────
 const compression = require('compression');
@@ -501,6 +607,7 @@ require('./api/upload.cjs')(app, db);
 require('./api/favorites.cjs')(app, db);
 require('./api/permission.cjs')(app, db);
 require('./api/ai.cjs')(app, db);
+require('./api/kb-resources.cjs')(app, db);
 require('./api/watermark.cjs')(app, db);
 
 app.get('/health', (_req, res) => {

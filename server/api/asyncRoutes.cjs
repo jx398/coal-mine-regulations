@@ -142,7 +142,7 @@ module.exports = function registerAsyncRoutesRoutes(app, db) {
     try {
       const rows = db.prepare(
         `SELECT id, parentId, menuType, title, name, path, component, rank,
-                icon, showLink, auths, roles
+                icon, showLink, auths
          FROM menus ORDER BY rank ASC, id ASC`
       ).all();
       res.json({ code: 0, message: '操作成功', data: rows });

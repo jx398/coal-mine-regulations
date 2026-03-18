@@ -1,8 +1,17 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, nextTick, watch, onBeforeUnmount } from "vue";
+import {
+  ref,
+  onMounted,
+  computed,
+  nextTick,
+  watch,
+  onBeforeUnmount
+} from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { useWatermark } from "@pureadmin/utils";
+import { useWatermark, storageLocal } from "@pureadmin/utils";
 import { useWatermarkStoreHook } from "@/store/modules/watermark";
+import { userKey } from "@/utils/auth";
+import type { DataInfo } from "@/utils/auth";
 import DocxPreview from "@/components/DocxPreview/index.vue";
 import dayjs from "dayjs";
 import { getRegulationDetail } from "@/api/regulations";
@@ -12,6 +21,21 @@ defineOptions({ name: "RegulationDetailPage" });
 const route = useRoute();
 const router = useRouter();
 const id = Number(route.params.id);
+
+// ── 权限 ──────────────────────────────────────────────────
+const isAdmin = computed(() => {
+  const roles = storageLocal().getItem<DataInfo<number>>(userKey)?.roles ?? [];
+  return roles.includes("admin") || roles.includes("superAdmin");
+});
+
+// ── 全屏 ──────────────────────────────────────────────────
+const isFullscreen = ref(false);
+function toggleFullscreen() {
+  isFullscreen.value = !isFullscreen.value;
+}
+function onKeydownFullscreen(e: KeyboardEvent) {
+  if (e.key === "Escape" && isFullscreen.value) isFullscreen.value = false;
+}
 
 const row = ref<Record<string, any> | null>(null);
 const loading = ref(true);
@@ -40,6 +64,12 @@ function formatRegulationContent(html: string): string {
   const doc = parser.parseFromString(`<div>${html}</div>`, "text/html");
   const centerReg = /第[\d一二三四五六七八九十百千零〇]+(?:编|章|节)/;
   let anchorIdx = 0;
+
+  // 给 h1/h2/h3 加锚点 id
+  doc.querySelectorAll("h1, h2, h3").forEach(h => {
+    if (!h.id) h.id = `toc-anchor-${anchorIdx++}`;
+  });
+
   doc.querySelectorAll("p").forEach(p => {
     const text = p.textContent ?? "";
     if (centerReg.test(text)) {
@@ -182,9 +212,19 @@ function onKeydown(e: KeyboardEvent) {
       (document.querySelector(".search-input input") as HTMLElement)?.focus()
     );
   }
-  if (e.key === "Escape") clearSearch();
+  if (e.key === "Escape") {
+    if (isFullscreen.value) {
+      isFullscreen.value = false;
+      return;
+    }
+    clearSearch();
+  }
   if (e.key === "Enter" && showSearch.value) {
     e.shiftKey ? searchPrev() : searchNext();
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key === "F11") {
+    e.preventDefault();
+    toggleFullscreen();
   }
 }
 
@@ -231,9 +271,13 @@ function onContentScroll() {
   showBackTop.value = (contentBodyRef.value?.scrollTop ?? 0) > 300;
 }
 
-watch(contentBodyRef, el => {
-  if (el) el.addEventListener("scroll", onContentScroll);
-}, { immediate: true });
+watch(
+  contentBodyRef,
+  el => {
+    if (el) el.addEventListener("scroll", onContentScroll);
+  },
+  { immediate: true }
+);
 
 onBeforeUnmount(() => {
   contentBodyRef.value?.removeEventListener("scroll", onContentScroll);
@@ -256,18 +300,35 @@ function buildToc(html: string) {
   }
   const parser = new DOMParser();
   const doc = parser.parseFromString(`<div>${html}</div>`, "text/html");
-  const reg = /第[\d一二三四五六七八九十百千零〇]+(?:编|章|节)/;
-  const levelMap: Record<string, 1 | 2 | 3> = { 编: 1, 章: 2, 节: 3 };
   const items: TocItem[] = [];
   let idx = 0;
-  doc.querySelectorAll("p").forEach(p => {
-    const text = (p.textContent ?? "").trim();
-    const m = text.match(/第[\d一二三四五六七八九十百千零〇]+(编|章|节)/);
-    if (m) {
+
+  // 优先：检测是否有 h1/h2/h3 标签
+  const headings = doc.querySelectorAll("h1, h2, h3");
+  if (headings.length > 0) {
+    const levelMap: Record<string, 1 | 2 | 3> = { H1: 1, H2: 2, H3: 3 };
+    headings.forEach(h => {
+      const text = (h.textContent ?? "").trim();
+      if (!text) return;
       const id = `toc-anchor-${idx++}`;
-      items.push({ id, level: levelMap[m[1]], text: text.slice(0, 40) });
-    }
-  });
+      items.push({
+        id,
+        level: levelMap[h.tagName] ?? 2,
+        text: text.slice(0, 60)
+      });
+    });
+  } else {
+    // 降级：用「第X编/章/节」格式识别
+    const levelMap: Record<string, 1 | 2 | 3> = { 编: 1, 章: 2, 节: 3 };
+    doc.querySelectorAll("p").forEach(p => {
+      const text = (p.textContent ?? "").trim();
+      const m = text.match(/第[\d一二三四五六七八九十百千零〇]+(编|章|节)/);
+      if (m) {
+        const id = `toc-anchor-${idx++}`;
+        items.push({ id, level: levelMap[m[1]], text: text.slice(0, 40) });
+      }
+    });
+  }
   tocList.value = items;
 }
 
@@ -290,13 +351,19 @@ function scrollToAnchor(id: string) {
       offsetTop += node.offsetTop;
       node = node.offsetParent as HTMLElement | null;
     }
-    scrollContainer.scrollTo({ top: offsetTop - 16, behavior: "smooth" });
+    // 减去容器内边距，确保标题不被遮挡
+    const paddingTop =
+      parseInt(getComputedStyle(scrollContainer).paddingTop) || 0;
+    scrollContainer.scrollTo({
+      top: Math.max(0, offsetTop - paddingTop - 8),
+      behavior: "smooth"
+    });
   });
 }
 </script>
 
 <template>
-  <div class="px-6 py-4" style="padding-top: 72px">
+  <div class="px-6 py-4" :class="{ 'detail-fullscreen': isFullscreen }">
     <!-- 顶部操作栏（fixed 固定） -->
     <div class="top-bar">
       <div class="flex items-center gap-2 shrink-0">
@@ -372,7 +439,21 @@ function scrollToAnchor(id: string) {
         </el-tooltip>
       </div>
 
+      <el-tooltip content="全屏显示 (Ctrl+F11)" placement="bottom">
+        <el-button
+          class="shrink-0 ml-2"
+          :type="isFullscreen ? 'primary' : 'default'"
+          plain
+          @click="toggleFullscreen"
+        >
+          <el-icon
+            ><i :class="isFullscreen ? 'i-ep:compress' : 'i-ep:full-screen'"
+          /></el-icon>
+          {{ isFullscreen ? "退出全屏" : "全屏" }}
+        </el-button>
+      </el-tooltip>
       <el-button
+        v-if="isAdmin"
         type="primary"
         class="shrink-0 ml-2"
         @click="router.push(`/regulations/edit/${id}`)"
@@ -445,7 +526,15 @@ function scrollToAnchor(id: string) {
           </div>
         </template>
         <!-- 正文（水印容器，全宽） -->
-        <div ref="contentBodyRef" style="position: relative; min-height: 200px; max-height: calc(100vh - 200px); overflow-y: auto;">
+        <div
+          ref="contentBodyRef"
+          style="
+            position: relative;
+            min-height: 200px;
+            max-height: 800px;
+            overflow-y: auto;
+          "
+        >
           <div
             class="regulation-content prose max-w-none p-2"
             :style="{ fontSize: fontSize + 'px', lineHeight: '1.8' }"
@@ -458,7 +547,9 @@ function scrollToAnchor(id: string) {
               class="back-to-top"
               title="回到顶部"
               @click="contentBodyRef!.scrollTo({ top: 0, behavior: 'smooth' })"
-            >↑</button>
+            >
+              ↑
+            </button>
           </transition>
         </div>
 
@@ -600,19 +691,27 @@ function scrollToAnchor(id: string) {
   color: #fff;
   font-size: 16px;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
   transition: background 0.2s;
   z-index: 10;
 }
-.back-to-top:hover { background: var(--el-color-primary-dark-2); }
-.fade-enter-active, .fade-leave-active { transition: opacity 0.2s; }
-.fade-enter-from, .fade-leave-to { opacity: 0; }
+.back-to-top:hover {
+  background: var(--el-color-primary-dark-2);
+}
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.2s;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
 
 /* 目录浮层（fixed，不占正文宽度） */
 .toc-float {
   position: fixed;
   left: var(--pure-sidebar-width, 210px);
-  top: 140px;
+  top: 250px;
   z-index: 99;
   width: 200px;
   max-height: calc(100vh - 160px);
@@ -626,7 +725,7 @@ function scrollToAnchor(id: string) {
 .toc-toggle {
   position: fixed;
   left: var(--pure-sidebar-width, 210px);
-  top: 150px;
+  top: 260px;
   z-index: 100;
   display: flex;
   flex-direction: column;
@@ -718,23 +817,40 @@ function scrollToAnchor(id: string) {
   scroll-margin-top: 80px;
 }
 
-/* 顶部操作栏 fixed 固定 */
-.top-bar {
-  position: fixed;
-  top: 85px;
-  left: var(--pure-sidebar-width, 210px);
+/* 全屏模式 */
+.detail-fullscreen {
+  position: fixed !important;
+  inset: 0;
+  z-index: 2000;
+  background: var(--el-bg-color);
+  overflow-y: auto;
+  padding: 0 !important;
+}
+.detail-fullscreen .top-bar {
+  position: sticky !important;
+  top: 0;
+  left: 0;
   right: 0;
-  z-index: 100;
+  width: 100% !important;
+}
+
+/* 顶部操作栏 sticky 粘性定位，适配 Layout 框架 */
+.top-bar {
+  position: sticky;
+  top: 0;
+  width: 100%;
+  flex: auto;
+  z-index: 10;
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 8px 24px;
   background: var(--el-bg-color, #fff);
-  border-bottom: 1px solid var(--el-border-color-lighter);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  border: 1px solid var(--el-border-color-lighter);
+  margin-bottom: 16px;
 }
 .search-input {
-  width: 280px;
+  width: 380px;
   margin-left: auto;
 }
 </style>

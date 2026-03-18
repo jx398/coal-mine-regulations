@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import "@wangeditor/editor/dist/css/style.css";
 import { Editor, Toolbar } from "@wangeditor/editor-for-vue";
+import QuillEditor from "./QuillEditor.vue";
 import { ref, shallowRef, onBeforeUnmount, nextTick, watch } from "vue";
 import { ElMessage } from "element-plus";
 import mammoth from "mammoth";
@@ -51,6 +52,30 @@ const contentLoading = ref(false);
 const hasMore = ref(false);
 const moreLoading = ref(false);
 const editMode = ref(false); // false=只读预览，true=编辑器模式
+const editorType = ref<"wangeditor" | "quill">(
+  //(localStorage.getItem('reg_editor_type') as any) || 'quill'
+  "quill"
+);
+function switchEditorType(type: "wangeditor" | "quill") {
+  if (type === editorType.value) return;
+  // 先保存当前编辑器内容
+  if (editMode.value) {
+    if (editorType.value === "quill" && quillRef.value) {
+      newFormInline.value.content = quillRef.value.getHtml();
+    } else if (editorType.value === "wangeditor" && editorRef.value) {
+      newFormInline.value.content = editorRef.value.getHtml();
+    }
+  }
+  // 清空旧编辑器 ref，确保新编辑器重建
+  editorRef.value = null;
+  editorType.value = type;
+  localStorage.setItem("reg_editor_type", type);
+  // 切换后重新注入内容
+  if (editMode.value) {
+    nextTick(() => enableEditMode());
+  }
+}
+const quillRef = ref<InstanceType<typeof QuillEditor> | null>(null);
 
 // 进度状态
 const loadProgress = ref(0); // 0-100
@@ -64,7 +89,189 @@ const showImgPreview = ref(false);
 
 // 只读预览内容（非响应式字符串拼接，不触发 Vue 追踪）
 let previewChunks: string[] = [];
-const previewHtml = ref(""); // 仅供只读 v-html 显示
+const previewHtml = ref(""); // 兜底
+const previewBodyRef = ref<HTMLElement | null>(null);
+const formPreviewContainerRef = ref<HTMLElement | null>(null);
+
+// ── 目录宽度拖拽 ──────────────────────────────────────
+const tocWidth = ref(200);
+let _dragging = false;
+let _dragStartX = 0;
+let _dragStartW = 0;
+function onDividerMousedown(e: MouseEvent) {
+  _dragging = true;
+  _dragStartX = e.clientX;
+  _dragStartW = tocWidth.value;
+  document.addEventListener('mousemove', onDividerMousemove);
+  document.addEventListener('mouseup', onDividerMouseup);
+  e.preventDefault();
+}
+function onDividerMousemove(e: MouseEvent) {
+  if (!_dragging) return;
+  const delta = e.clientX - _dragStartX;
+  tocWidth.value = Math.max(80, Math.min(400, _dragStartW + delta));
+}
+function onDividerMouseup() {
+  _dragging = false;
+  document.removeEventListener('mousemove', onDividerMousemove);
+  document.removeEventListener('mouseup', onDividerMouseup);
+}
+let _pendingHtmlQueue: string[] = []; // 等待 DOM 挂载的队列
+
+// ── 目录 ─────────────────────────────────────────────
+interface TocItem { id: string; level: 1 | 2 | 3; text: string; }
+const tocList = ref<TocItem[]>([]);
+const tocVisible = ref(true);
+const activeAnchor = ref("");
+
+function buildToc(html: string) {
+  if (!html) { tocList.value = []; return; }
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(`<div>${html}</div>`, "text/html");
+  const items: TocItem[] = [];
+  let idx = 0;
+  const headings = doc.querySelectorAll("h1, h2, h3");
+  if (headings.length > 0) {
+    const levelMap: Record<string, 1 | 2 | 3> = { H1: 1, H2: 2, H3: 3 };
+    headings.forEach(h => {
+      const text = (h.textContent ?? "").trim();
+      if (!text) return;
+      items.push({ id: `toc-anchor-${idx++}`, level: levelMap[h.tagName] ?? 2, text: text.slice(0, 60) });
+    });
+  } else {
+    const levelMap: Record<string, 1 | 2 | 3> = { 编: 1, 章: 2, 节: 3 };
+    doc.querySelectorAll("p").forEach(p => {
+      const text = (p.textContent ?? "").trim();
+      const m = text.match(/第[\d一二三四五六七八九十百千零〇]+(编|章|节)/);
+      if (m) items.push({ id: `toc-anchor-${idx++}`, level: levelMap[m[1]], text: text.slice(0, 40) });
+    });
+  }
+  tocList.value = items;
+}
+
+/** 给 HTML 里的标题/编章节元素注入锚点 id，与 buildToc 保持同步 */
+function injectAnchors(html: string): string {
+  if (!html) return html;
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(`<div>${html}</div>`, "text/html");
+  let idx = 0;
+  const headings = doc.querySelectorAll("h1, h2, h3");
+  if (headings.length > 0) {
+    headings.forEach(h => {
+      if ((h.textContent ?? "").trim()) h.id = `toc-anchor-${idx++}`;
+    });
+  } else {
+    const centerReg = /第[\d一二三四五六七八九十百千零〇]+(编|章|节)/;
+    doc.querySelectorAll("p").forEach(p => {
+      if (centerReg.test(p.textContent ?? "")) p.id = `toc-anchor-${idx++}`;
+    });
+  }
+  return doc.querySelector("div")!.innerHTML;
+}
+
+function scrollToAnchorForm(id: string) {
+  activeAnchor.value = id;
+  nextTick(() => {
+    if (editMode.value) {
+      // 编辑模式：先尝试 getElementById
+      let el: HTMLElement | null = document.getElementById(id);
+      if (!el) {
+        const tocItem = tocList.value.find(t => t.id === id);
+        if (tocItem) {
+          const editorEl = (editorType.value === 'quill'
+            ? document.querySelector('.ql-editor')
+            : document.querySelector('.w-e-text-container [contenteditable]')) as HTMLElement | null;
+          if (editorEl) {
+            const searchText = tocItem.text.trim();
+            const nodes = editorEl.querySelectorAll('h1,h2,h3,p,strong');
+            for (const node of Array.from(nodes)) {
+              const nodeText = (node.textContent ?? "").trim();
+              // 用 includes 而非 startsWith，兼容带序号前缀的情况
+              if (nodeText.includes(searchText) || searchText.includes(nodeText.slice(0, 6))) {
+                el = node as HTMLElement;
+                break;
+              }
+            }
+          }
+        }
+      }
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      return;
+    }
+    // 预览模式：在滚动容器内滚动
+    const el = document.getElementById(id);
+    if (!el) return;
+    const container = formPreviewContainerRef.value as HTMLElement;
+    if (!container) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+    const containerRect = container.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const offset = elRect.top - containerRect.top + container.scrollTop - 8;
+    container.scrollTo({ top: Math.max(0, offset), behavior: "smooth" });
+  });
+}
+
+/** 向预览容器追加 HTML 片段（不替换整体，保留滚动位置） */
+function appendPreviewHtml(html: string) {
+  const el = previewBodyRef.value;
+  if (el) {
+    if (_pendingHtmlQueue.length) {
+      el.insertAdjacentHTML("beforeend", _pendingHtmlQueue.join(""));
+      _pendingHtmlQueue = [];
+    }
+    el.insertAdjacentHTML("beforeend", html);
+  } else {
+    _pendingHtmlQueue.push(html);
+    nextTick(() => {
+      const el2 = previewBodyRef.value;
+      if (el2 && _pendingHtmlQueue.length) {
+        el2.insertAdjacentHTML("beforeend", _pendingHtmlQueue.join(""));
+        _pendingHtmlQueue = [];
+      }
+    });
+  }
+}
+
+/** 重置预览容器内容（大内容分批插入，避免主线程阻塞） */
+function resetPreviewHtml(html = "") {
+  _pendingHtmlQueue = [];
+  const el = previewBodyRef.value;
+  const doSet = (target: HTMLElement) => {
+    target.innerHTML = "";
+    if (!html) return;
+    // 超过 20000 字符时分批插入
+    const BATCH = 20000;
+    if (html.length <= BATCH) {
+      target.innerHTML = html;
+      return;
+    }
+    // 分批插入，每批用 requestAnimationFrame 让浏览器喘气
+    const chunks: string[] = [];
+    let remaining = html;
+    while (remaining.length > 0) {
+      chunks.push(remaining.slice(0, BATCH));
+      remaining = remaining.slice(BATCH);
+    }
+    let i = 0;
+    const insertNext = () => {
+      if (i >= chunks.length) return;
+      target.insertAdjacentHTML("beforeend", chunks[i++]);
+      requestAnimationFrame(insertNext);
+    };
+    requestAnimationFrame(insertNext);
+  };
+  if (el) {
+    doSet(el);
+  } else {
+    nextTick(() => {
+      if (previewBodyRef.value) doSet(previewBodyRef.value);
+    });
+  }
+}
 
 /**
  * 标签安全截断：在 maxLen 处找最近的块级标签结束位置
@@ -164,6 +371,8 @@ function splitChunks(html: string): string[] {
 async function appendNextChunk() {
   const id = props.formInline.id;
   if (!id) return;
+  // 如果正在执行 loadAllContent，跳过避免并发
+  if (contentLoading.value) return;
   const page = chunkIndex;
   try {
     const res = await getRegulationContentChunk(id, page);
@@ -188,7 +397,7 @@ async function appendNextChunk() {
 
       if (!editMode.value) {
         previewChunks.push(chunk);
-        previewHtml.value += chunk;
+        appendPreviewHtml(chunk);
       } else if (editorRef.value) {
         editorRef.value.select([]);
         editorRef.value.dangerouslyInsertHtml(chunk);
@@ -258,11 +467,9 @@ function applyContent(firstChunk: string, hasMoreChunks = false, total = 0) {
   if (!firstChunk && !hasMoreChunks) return;
   newFormInline.value.content = firstChunk;
   previewChunks = [firstChunk];
-  previewHtml.value = firstChunk;
   chunks = [];
   chunkIndex = 1;
   hasMore.value = hasMoreChunks;
-  contentLoaded.value = true;
   // 初始化进度
   totalBytes = total || firstChunk.length;
   loadedBytes = firstChunk.length;
@@ -270,21 +477,31 @@ function applyContent(firstChunk: string, hasMoreChunks = false, total = 0) {
   loadProgress.value =
     totalBytes > 0 ? Math.round((loadedBytes / totalBytes) * 100) : 100;
   loadEta.value = "";
-  if (hasMoreChunks) nextTick(() => startObserver());
+  buildToc(firstChunk);
+  // 先设置 contentLoaded，让 v-else DOM 渲染出来，再设置内容
+  contentLoaded.value = true;
+  nextTick(() => {
+    resetPreviewHtml(injectAnchors(firstChunk));
+    if (hasMoreChunks) nextTick(() => startObserver());
+  });
 }
 
 /** 切换回只读预览模式（保存编辑器当前内容到 previewHtml） */
 function switchToPreview() {
-  if (editorRef.value) {
-    const html = editorRef.value.getHtml();
-    newFormInline.value.content = html;
-    previewChunks = [html];
-    previewHtml.value = html;
-  }
+  const html = editorRef.value
+    ? editorRef.value.getHtml()
+    : newFormInline.value.content;
+  newFormInline.value.content = html;
+  previewChunks = [html];
+  // 先切换模式，让 previewBodyRef DOM 渲染出来
   editMode.value = false;
   disconnectObserver();
-  // 若还有未加载的段，预览模式下仍可继续懒加载
-  if (hasMore.value) nextTick(() => startObserver());
+  // 等 DOM 切换后再设置内容
+  nextTick(() => {
+    buildToc(html);
+    resetPreviewHtml(injectAnchors(html));
+    if (hasMore.value) nextTick(() => startObserver());
+  });
 }
 
 /** 加载全部剩余内容（逐段请求，实时更新进度条） */
@@ -292,15 +509,18 @@ async function loadAllContent() {
   const id = props.formInline.id;
   if (!id || !hasMore.value) return;
   contentLoading.value = true;
+  moreLoading.value = false;
   disconnectObserver();
   loadStartTime = Date.now();
+  // 用非响应式变量累积，避免 Vue 响应式 watch 干扰
+  let accumulated = newFormInline.value.content;
   try {
     while (hasMore.value) {
       const res = await getRegulationContentChunk(id, chunkIndex);
       if (res.code === 0 && res.data?.chunk) {
         chunkIndex++;
         const chunk = res.data.chunk;
-        newFormInline.value.content += chunk;
+        accumulated += chunk;
 
         // 更新进度
         loadedBytes += chunk.length;
@@ -321,11 +541,11 @@ async function loadAllContent() {
           try {
             editorRef.value.dangerouslyInsertHtml(chunk);
           } catch {
-            editorRef.value.setHtml(newFormInline.value.content);
+            editorRef.value.setHtml(accumulated);
           }
         } else {
           previewChunks.push(chunk);
-          previewHtml.value += chunk;
+          appendPreviewHtml(chunk);
         }
 
         if (!res.data.hasMore) {
@@ -334,7 +554,6 @@ async function loadAllContent() {
           loadEta.value = "";
           ElMessage.success("全部内容已加载");
         }
-        // 让浏览器喘口气，避免阻塞渲染
         await new Promise(r => requestAnimationFrame(r));
       } else {
         hasMore.value = false;
@@ -346,35 +565,93 @@ async function loadAllContent() {
   } catch (e: any) {
     ElMessage.error("加载失败：" + e.message);
   } finally {
+    // 加载完成后一次性同步到响应式变量（只更新 content，不触发完整 watch）
+    newFormInline.value.content = accumulated;
     contentLoading.value = false;
   }
 }
 async function enableEditMode() {
   editMode.value = true;
+  editorLoading.value = true;
+  editorLoadProgress.value = 0;
+  editorLoadEta.value = "正在准备…";
   disconnectObserver();
-  const firstChunk = previewChunks.join("");
-  // 记录未加载的段数，保存时用于拼接
-  // 等编辑器 v-else 挂载后注入
-  nextTick(() => {
-    if (!editorRef.value) {
-      // 编辑器还没挂载，再等一帧
-      requestAnimationFrame(() => {
-        if (editorRef.value) {
-          editorLoading.value = true;
-          requestAnimationFrame(() => {
-            editorRef.value.setHtml(firstChunk || "<p></p>");
-            editorLoading.value = false;
-          });
-        }
-      });
-    } else {
-      editorLoading.value = true;
-      requestAnimationFrame(() => {
-        editorRef.value.setHtml(firstChunk || "<p></p>");
-        editorLoading.value = false;
-      });
-    }
-  });
+  const html =
+    newFormInline.value.content || previewChunks.join("") || "<p></p>";
+
+  await nextTick();
+  await new Promise(r => requestAnimationFrame(r));
+  await new Promise(r => requestAnimationFrame(r));
+
+  // 等对应编辑器挂载
+  if (editorType.value === "quill") {
+    await new Promise<void>(resolve => {
+      const wait = () =>
+        quillRef.value ? resolve() : requestAnimationFrame(wait);
+      wait();
+    });
+  } else {
+    await new Promise<void>(resolve => {
+      const wait = () =>
+        editorRef.value ? resolve() : requestAnimationFrame(wait);
+      wait();
+    });
+  }
+
+  // 快速推进到 80%，让用户看到进度在动
+  editorLoadProgress.value = 5;
+  editorLoadEta.value = "正在渲染内容…";
+  await new Promise(r => setTimeout(r, 30));
+  editorLoadProgress.value = 30;
+  await new Promise(r => setTimeout(r, 30));
+  editorLoadProgress.value = 60;
+  await new Promise(r => setTimeout(r, 30));
+  editorLoadProgress.value = 80;
+  editorLoadEta.value = "即将完成";
+  await new Promise(r => setTimeout(r, 30));
+
+  // 注入内容
+  if (editorType.value === "quill") {
+    quillRef.value?.setHtml(html);
+  } else {
+    editMode.value = false;
+    editorRef.value.setHtml(html);
+    editMode.value = true;
+  }
+
+  editorLoadProgress.value = 100;
+  editorLoadEta.value = "";
+  setTimeout(() => {
+    editorLoading.value = false;
+    // 注入锚点 id 到编辑器 DOM，使目录跳转可用
+    injectAnchorsToEditor();
+  }, 200);
+}
+
+/** 给编辑器 DOM 里的目录元素注入锚点 id */
+function injectAnchorsToEditor() {
+  const editorEl = (editorType.value === 'quill'
+    ? document.querySelector('.ql-editor')
+    : document.querySelector('.w-e-text-container [contenteditable]')) as HTMLElement | null;
+  if (!editorEl) return;
+  const items = tocList.value;
+  if (!items.length) return;
+  let idx = 0;
+  const headings = editorEl.querySelectorAll('h1, h2, h3');
+  if (headings.length > 0) {
+    headings.forEach(h => {
+      if ((h.textContent ?? '').trim() && idx < items.length) {
+        (h as HTMLElement).id = items[idx++].id;
+      }
+    });
+  } else {
+    const centerReg = /第[\d一二三四五六七八九十百千零〇]+(编|章|节)/;
+    editorEl.querySelectorAll('p').forEach(p => {
+      if (centerReg.test(p.textContent ?? '') && idx < items.length) {
+        p.id = items[idx++].id;
+      }
+    });
+  }
 }
 function onDrawerOpened() {
   drawerOpened = true;
@@ -403,6 +680,8 @@ watch(
     chunks = [];
     chunkIndex = 0;
     disconnectObserver();
+    // 如果正在加载全部内容，不重置（避免覆盖已追加的内容）
+    if (contentLoading.value) return;
     newFormInline.value = { ...val, content: "" };
     nextTick(() => ruleFormRef.value?.clearValidate());
     attachFileList.value = [];
@@ -410,7 +689,7 @@ watch(
     showPdfPreview.value = false;
     showImgPreview.value = false;
     if (editorRef.value) editorRef.value.setHtml("");
-    previewHtml.value = "";
+    resetPreviewHtml("");
     previewChunks = [];
 
     if (val.content) {
@@ -457,6 +736,33 @@ loadCategories();
 
 const editorRef = shallowRef();
 const editorLoading = ref(false);
+const editorLoadProgress = ref(0);
+const editorLoadEta = ref("");
+let _editorLoadTimer: ReturnType<typeof setInterval> | null = null;
+
+function startEditorProgress() {
+  editorLoadProgress.value = 0;
+  editorLoadEta.value = "";
+  const start = Date.now();
+  _editorLoadTimer = setInterval(() => {
+    const elapsed = (Date.now() - start) / 1000;
+    // 模拟进度：前 80% 较快，后 20% 慢（等待 setHtml 完成）
+    const p = Math.min(90, Math.round(elapsed / 0.05));
+    editorLoadProgress.value = p;
+    const remaining = Math.max(0, (90 - p) * 0.05);
+    editorLoadEta.value =
+      remaining < 1 ? "即将完成" : `约 ${Math.ceil(remaining)} 秒`;
+  }, 50);
+}
+
+function stopEditorProgress() {
+  if (_editorLoadTimer) {
+    clearInterval(_editorLoadTimer);
+    _editorLoadTimer = null;
+  }
+  editorLoadProgress.value = 100;
+  editorLoadEta.value = "";
+}
 const toolbarConfig: any = { excludeKeys: ["fullScreen", "group-video"] };
 const editorConfig = { placeholder: "请输入法规正文内容...", MENU_CONF: {} };
 
@@ -471,7 +777,11 @@ function handleEditorCreated(editor: any) {
 }
 function handleEditorChange(editor: any) {
   // 只在编辑模式下同步，且不覆盖正在追加中的内容
-  if (editMode.value) syncContent(editor);
+  if (editMode.value) {
+    syncContent(editor);
+    // 实时更新目录（debounce 已在 syncContent 里）
+    buildToc(editor.getHtml());
+  }
 }
 onBeforeUnmount(() => {
   disconnectObserver();
@@ -581,16 +891,27 @@ function getRef() {
 }
 function getData() {
   const data = { ...newFormInline.value };
-  if (editMode.value && editorRef.value) {
-    // 编辑模式：取编辑器当前内容（已加载并编辑的部分）
-    data.content = editorRef.value.getHtml();
+  if (editMode.value) {
+    if (editorType.value === "quill" && quillRef.value) {
+      data.content = quillRef.value.getHtml();
+    } else if (editorRef.value) {
+      data.content = editorRef.value.getHtml();
+    }
   } else {
-    // 预览模式：取已加载的所有 chunk
-    data.content = previewChunks.join("") || newFormInline.value.content;
+    data.content = newFormInline.value.content || previewChunks.join("");
   }
   return data;
 }
-defineExpose({ getRef, getData, onDrawerOpened, hasMoreContent: () => hasMore.value, loadAllContent, getLoadProgress: () => loadProgress.value, getLoadEta: () => loadEta.value, isLoading: () => contentLoading.value });
+defineExpose({
+  getRef,
+  getData,
+  onDrawerOpened,
+  hasMoreContent: () => hasMore.value,
+  loadAllContent,
+  getLoadProgress: () => loadProgress.value,
+  getLoadEta: () => loadEta.value,
+  isLoading: () => contentLoading.value
+});
 
 const rules = {
   title: [{ required: true, message: "请输入法规标题", trigger: "blur" }],
@@ -753,11 +1074,24 @@ const rules = {
                   :stroke-width="6"
                   style="width: 100px"
                 />
-                <span class="text-xs text-(--el-text-color-secondary) whitespace-nowrap">{{ loadEta }}</span>
+                <span
+                  class="text-xs text-(--el-text-color-secondary) whitespace-nowrap"
+                  >{{ loadEta }}</span
+                >
               </template>
               <!-- 编辑模式下的操作按钮 -->
               <template v-if="editMode">
                 <el-tag type="warning" size="small">✏️ 编辑中</el-tag>
+                <el-segmented
+                  :model-value="editorType"
+                  size="small"
+                  :options="[
+                    { label: 'WangEditor', value: 'wangeditor' },
+                    { label: 'Quill（快速）', value: 'quill' }
+                  ]"
+                  style="margin: 0 4px"
+                  @change="(v: any) => switchEditorType(v)"
+                />
                 <el-button
                   size="small"
                   type="info"
@@ -807,76 +1141,123 @@ const rules = {
           <!-- 只读预览模式（默认，内容快速显示） -->
           <div
             v-if="!editMode"
-            class="border border-(--el-border-color) rounded overflow-auto bg-(--el-fill-color-blank) prose max-w-none"
-            style="
-              min-height: 200px;
-              max-height: 500px;
-              padding: 12px 16px;
-              position: relative;
-            "
+            style="display: flex; align-items: flex-start; gap: 0;"
           >
+            <!-- 目录侧边栏 -->
             <div
-              v-if="!contentLoaded"
-              style="
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                height: 120px;
-                gap: 8px;
-              "
+              v-if="tocList.length"
+              class="toc-sidebar"
+              :class="{ 'toc-sidebar--collapsed': !tocVisible }"
             >
-              <el-icon class="is-loading" style="font-size: 20px"
-                ><i class="i-ep:loading"
-              /></el-icon>
-              <span class="text-sm text-(--el-text-color-secondary)"
-                >正文加载中…</span
-              >
-            </div>
-            <div v-else class="regulation-preview" v-html="previewHtml" />
-            <!-- 哨兵：滚动到底自动追加下一段 -->
-            <div
-              v-if="hasMore"
-              ref="sentinelRef"
-              class="mt-2 border-t border-(--el-border-color) cursor-pointer"
-              @click="loadMoreContent"
-            >
-              <div
-                class="w-full bg-(--el-fill-color) rounded-full overflow-hidden"
-                style="height: 4px"
-              >
-                <div
-                  class="h-full bg-(--el-color-primary) transition-all duration-300"
-                  :style="{ width: loadProgress + '%' }"
-                />
+              <!-- 折叠按钮 -->
+              <div class="toc-collapse-btn" @click="tocVisible = !tocVisible" :title="tocVisible ? '收起目录' : '展开目录'">
+                <span class="toc-collapse-icon">{{ tocVisible ? '‹' : '›' }}</span>
               </div>
+              <!-- 目录内容 -->
+              <div v-show="tocVisible" class="toc-sidebar-content">
+                <div class="toc-title">目录</div>
+                <ul class="toc-list">
+                  <li
+                    v-for="item in tocList"
+                    :key="item.id"
+                    class="toc-item"
+                    :class="[`toc-level-${item.level}`, { 'toc-active': activeAnchor === item.id }]"
+                    @click="scrollToAnchorForm(item.id)"
+                  >{{ item.text }}</li>
+                </ul>
+              </div>
+            </div>
+            <!-- 正文容器 -->
+            <div
+              class="border border-(--el-border-color) rounded overflow-auto bg-(--el-fill-color-blank) prose max-w-none"
+              ref="formPreviewContainerRef"
+              style="flex: 1; min-width: 0; min-height: 200px; max-height: 500px; padding: 12px 16px; position: relative;"
+            >
               <div
-                class="flex-c gap-2 py-2 text-sm hover:text-(--el-color-primary) transition-colors"
+                v-if="!contentLoaded"
+                style="
+                  display: flex;
+                  align-items: center;
+                  justify-content: center;
+                  height: 120px;
+                  gap: 8px;
+                "
               >
-                <el-icon v-if="moreLoading || contentLoading" class="is-loading"
+                <el-icon class="is-loading" style="font-size: 20px"
                   ><i class="i-ep:loading"
                 /></el-icon>
-                <span v-if="moreLoading"
-                  >已加载 {{ loadProgress }}%{{
-                    loadEta ? " · 剩余 " + loadEta : ""
-                  }}</span
-                >
-                <span v-else-if="contentLoading"
-                  >加载中 {{ loadProgress }}%{{
-                    loadEta ? " · 剩余 " + loadEta : ""
-                  }}</span
-                >
-                <span v-else
-                  >▼ 滚动或点击加载更多（{{ loadProgress }}% 已加载）</span
+                <span class="text-sm text-(--el-text-color-secondary)"
+                  >正文加载中…</span
                 >
               </div>
-            </div>
-          </div>
+              <div v-else ref="previewBodyRef" class="regulation-preview" />
+              <!-- 哨兵：滚动到底自动追加下一段 -->
+              <div
+                v-if="hasMore"
+                ref="sentinelRef"
+                class="mt-2 border-t border-(--el-border-color) cursor-pointer"
+                @click="loadMoreContent"
+              >
+                <div
+                  class="w-full bg-(--el-fill-color) rounded-full overflow-hidden"
+                  style="height: 4px"
+                >
+                  <div
+                    class="h-full bg-(--el-color-primary) transition-all duration-300"
+                    :style="{ width: loadProgress + '%' }"
+                  />
+                </div>
+                <div
+                  class="flex-c gap-2 py-2 text-sm hover:text-(--el-color-primary) transition-colors"
+                >
+                  <el-icon v-if="moreLoading || contentLoading" class="is-loading"
+                    ><i class="i-ep:loading"
+                  /></el-icon>
+                  <span v-if="moreLoading"
+                    >已加载 {{ loadProgress }}%{{
+                      loadEta ? " · 剩余 " + loadEta : ""
+                    }}</span
+                  >
+                  <span v-else-if="contentLoading"
+                    >加载中 {{ loadProgress }}%{{
+                      loadEta ? " · 剩余 " + loadEta : ""
+                    }}</span
+                  >
+                  <span v-else
+                    >▼ 滚动或点击加载更多（{{ loadProgress }}% 已加载）</span
+                  >
+                </div>
+              </div>
+            </div><!-- end formPreviewContainerRef -->
+          </div><!-- end v-if="!editMode" -->
           <!-- 编辑器模式（点击「编辑全文」后显示） -->
-          <div
-            v-else
-            class="wangeditor-wrap border border-(--el-border-color) rounded overflow-hidden"
-            style="position: relative"
-          >
+          <div v-if="editMode" style="display: flex; align-items: flex-start; gap: 0;">
+            <!-- 目录侧边栏（编辑模式） -->
+            <div
+              v-if="tocList.length"
+              class="toc-sidebar"
+              :class="{ 'toc-sidebar--collapsed': !tocVisible }"
+            >
+              <div class="toc-collapse-btn" @click="tocVisible = !tocVisible" :title="tocVisible ? '收起目录' : '展开目录'">
+                <span class="toc-collapse-icon">{{ tocVisible ? '‹' : '›' }}</span>
+              </div>
+              <div v-show="tocVisible" class="toc-sidebar-content">
+                <div class="toc-title">目录</div>
+                <ul class="toc-list">
+                  <li
+                    v-for="item in tocList"
+                    :key="item.id"
+                    class="toc-item"
+                    :class="[`toc-level-${item.level}`, { 'toc-active': activeAnchor === item.id }]"
+                    @click="scrollToAnchorForm(item.id)"
+                  >{{ item.text }}</li>
+                </ul>
+              </div>
+            </div>
+            <div
+              class="wangeditor-wrap border border-(--el-border-color) rounded overflow-hidden"
+              style="position: relative; flex: 1; min-width: 0;"
+            >
             <div
               v-if="editorLoading"
               style="
@@ -884,32 +1265,53 @@ const rules = {
                 inset: 0;
                 z-index: 20;
                 display: flex;
+                flex-direction: column;
                 align-items: center;
                 justify-content: center;
                 background: rgba(255, 255, 255, 0.92);
-                gap: 8px;
+                gap: 12px;
               "
             >
-              <el-icon class="is-loading" style="font-size: 20px"
-                ><i class="i-ep:loading"
-              /></el-icon>
-              <span class="text-sm text-(--el-text-color-secondary)"
-                >编辑器加载中…</span
-              >
+              <div class="text-sm font-medium text-(--el-text-color-primary)">
+                正在载入编辑器内容…
+              </div>
+              <el-progress
+                :percentage="editorLoadProgress"
+                :stroke-width="8"
+                style="width: 260px"
+                :format="(p: number) => (p < 100 ? p + '%' : '完成')"
+              />
+              <span class="text-xs text-(--el-text-color-secondary)">{{
+                editorLoadEta
+              }}</span>
             </div>
-            <Toolbar
-              :editor="editorRef"
-              :defaultConfig="toolbarConfig"
-              mode="default"
-              style="border-bottom: 1px solid #ccc"
+            <!-- Quill 编辑器 -->
+            <QuillEditor
+              v-if="editorType === 'quill'"
+              ref="quillRef"
+              :model-value="newFormInline.content"
+              @update:model-value="
+                v => {
+                  if (editMode) { newFormInline.content = v; buildToc(v); }
+                }
+              "
             />
-            <Editor
-              :defaultConfig="editorConfig"
-              mode="default"
-              style="height: 500px; overflow-y: auto"
-              @onCreated="handleEditorCreated"
-              @onChange="handleEditorChange"
-            />
+            <!-- WangEditor -->
+            <template v-if="editorType === 'wangeditor'">
+              <Toolbar
+                :editor="editorRef"
+                :defaultConfig="toolbarConfig"
+                mode="default"
+                style="border-bottom: 1px solid #ccc"
+              />
+              <Editor
+                :defaultConfig="editorConfig"
+                mode="default"
+                style="height: 500px; overflow-y: auto"
+                @onCreated="handleEditorCreated"
+                @onChange="handleEditorChange"
+              />
+            </template><!-- end WangEditor -->
             <!-- 哨兵元素：进入视口时自动追加下一块 -->
             <div
               v-if="hasMore"
@@ -945,7 +1347,8 @@ const rules = {
                 </span>
               </div>
             </div>
-          </div>
+            </div>
+          </div><!-- end editMode flex -->
         </el-form-item>
       </el-col>
 
@@ -1252,4 +1655,79 @@ const rules = {
   table-layout: auto; /* 自动布局对于长表格解析更快 */
   contain: paint; /* 限制重绘范围 */
 }
+
+/* 目录侧边栏 */
+.toc-sidebar {
+  width: 200px;
+  min-height: 200px;
+  max-height: 500px;
+  flex-shrink: 0;
+  border: 1px solid var(--el-border-color);
+  border-radius: 6px 0 0 6px;
+  background: var(--el-bg-color);
+  overflow: hidden;
+  transition: width 0.25s ease;
+  position: relative;
+  display: flex;
+  flex-direction: row;
+}
+.toc-sidebar--collapsed {
+  width: 24px;
+}
+.toc-collapse-btn {
+  width: 24px;
+  min-width: 24px;
+  height: 100%;
+  min-height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: var(--el-fill-color-light);
+  border-right: 1px solid var(--el-border-color);
+  transition: background 0.15s;
+  flex-shrink: 0;
+}
+.toc-collapse-btn:hover {
+  background: var(--el-color-primary-light-9);
+}
+.toc-collapse-icon {
+  font-size: 16px;
+  font-weight: bold;
+  color: var(--el-text-color-secondary);
+  line-height: 1;
+  user-select: none;
+}
+.toc-sidebar-content {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.toc-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--el-text-color-secondary);
+  padding: 4px 12px 8px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+  margin-bottom: 4px;
+}
+.toc-list { list-style: none; margin: 0; padding: 0; }
+.toc-item {
+  padding: 4px 12px;
+  font-size: 12px;
+  cursor: pointer;
+  line-height: 1.4;
+  color: var(--el-text-color-regular);
+  border-left: 2px solid transparent;
+  transition: all 0.15s;
+  word-break: break-all;
+}
+.toc-item:hover { color: var(--el-color-primary); background: var(--el-fill-color-light); }
+.toc-active { color: var(--el-color-primary) !important; border-left-color: var(--el-color-primary) !important; background: var(--el-color-primary-light-9); }
+.toc-level-1 { padding-left: 12px; font-weight: 600; }
+.toc-level-2 { padding-left: 20px; }
+.toc-level-3 { padding-left: 28px; font-size: 11px; }
+.toc-toggle-label { writing-mode: vertical-rl; font-size: 11px; letter-spacing: 2px; }
+.toc-slide-enter-active, .toc-slide-leave-active { transition: transform 0.25s ease, opacity 0.25s; }
+.toc-slide-enter-from, .toc-slide-leave-to { transform: translateX(-100%); opacity: 0; }
 </style>

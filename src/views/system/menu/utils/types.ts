@@ -15,6 +15,7 @@ interface FormItemProps {
   leaveTransition: string;
   activePath: string;
   auths: string;
+  roles: string;
   frameSrc: string;
   frameLoading: boolean;
   keepAlive: boolean;

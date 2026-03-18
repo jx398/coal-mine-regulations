@@ -2,7 +2,11 @@ import editForm from "../form.vue";
 import { handleTree } from "@/utils/tree";
 import { message } from "@/utils/message";
 import { getMenuList, addMenu, updateMenu, deleteMenu } from "@/api/system";
-import { getAsyncRoutes, getMenuShowLinkMap } from "@/api/routes";
+import {
+  getAsyncRoutes,
+  getMenuShowLinkMap,
+  getMenuRankMap
+} from "@/api/routes";
 import { transformI18n } from "@/plugins/i18n";
 import { addDialog } from "@/components/ReDialog";
 import { reactive, ref, onMounted, h } from "vue";
@@ -29,22 +33,34 @@ export function useMenu() {
 
   const getMenuType = (type, text = false) => {
     switch (type) {
-      case 0: return text ? "菜单" : "primary";
-      case 1: return text ? "iframe" : "warning";
-      case 2: return text ? "外链" : "danger";
-      case 3: return text ? "按钮" : "info";
+      case 0:
+        return text ? "菜单" : "primary";
+      case 1:
+        return text ? "iframe" : "warning";
+      case 2:
+        return text ? "外链" : "danger";
+      case 3:
+        return text ? "按钮" : "info";
     }
   };
 
   /** 递归在完整菜单树中按 path 更新 meta.showLink */
-  function patchShowLink(tree: any[], targetPath: string, showLink: boolean): boolean {
+  function patchShowLink(
+    tree: any[],
+    targetPath: string,
+    showLink: boolean
+  ): boolean {
     for (const node of tree) {
       if (node.path === targetPath) {
         if (!node.meta) node.meta = {};
         node.meta.showLink = showLink;
         return true;
       }
-      if (node.children?.length && patchShowLink(node.children, targetPath, showLink)) return true;
+      if (
+        node.children?.length &&
+        patchShowLink(node.children, targetPath, showLink)
+      )
+        return true;
     }
     return false;
   }
@@ -61,15 +77,19 @@ export function useMenu() {
 
     // 重新拉取动态路由 + showLink 映射，重建完整菜单树（含静态路由节点的显示/隐藏）
     const store = usePermissionStoreHook();
-    Promise.all([getAsyncRoutes(), getMenuShowLinkMap()])
-      .then(([routesRes, mapRes]) => {
+    Promise.all([getAsyncRoutes(), getMenuShowLinkMap(), getMenuRankMap()])
+      .then(([routesRes, mapRes, rankRes]) => {
         const routes = routesRes.code === 0 ? routesRes.data : [];
         const map = mapRes.code === 0 ? mapRes.data : undefined;
-        store.handleWholeMenus(routes, map);
+        const rankMap = rankRes.code === 0 ? rankRes.data : undefined;
+        store.handleWholeMenus(routes, map, rankMap);
       })
       .catch(() => {});
 
-    message(`已${newVal ? "显示" : "隐藏"}菜单「${transformI18n(row.title)}」`, { type: "success" });
+    message(
+      `已${newVal ? "显示" : "隐藏"}菜单「${transformI18n(row.title)}」`,
+      { type: "success" }
+    );
   }
 
   const columns: TableColumnList = [
@@ -77,13 +97,24 @@ export function useMenu() {
       width: 45,
       fixed: "left",
       cellRenderer: ({ row }) =>
-        (!row.parentId || row.parentId === 0) ? (
+        !row.parentId || row.parentId === 0 ? (
           <iconify-icon-online
             icon="icon-park-outline:drag"
-            class="drag-handle cursor-grab text-base text-[var(--el-text-color-placeholder)] hover:text-[var(--el-color-primary)] transition-colors"
+            class="drag-handle cursor-grab text-base text-(--el-text-color-placeholder) hover:text-(--el-color-primary) transition-colors"
             title="拖拽调整顺序"
+            data-id={row.id}
           />
         ) : null
+    },
+    {
+      label: "序号",
+      align: "center",
+      width: 70,
+      /* 方案一：如果框架支持 index 类型 */
+      // type: "index",
+
+      /* 方案二：手动渲染序号（更通用） */
+      cellRenderer: ({ index }) => <span>{index + 1}</span>
     },
     {
       label: "菜单名称",
@@ -103,7 +134,11 @@ export function useMenu() {
       prop: "menuType",
       width: 100,
       cellRenderer: ({ row, props }) => (
-        <el-tag size={props.size} type={getMenuType(row.menuType)} effect="plain">
+        <el-tag
+          size={props.size}
+          type={getMenuType(row.menuType)}
+          effect="plain"
+        >
           {getMenuType(row.menuType, true)}
         </el-tag>
       )
@@ -112,9 +147,11 @@ export function useMenu() {
     {
       label: "组件路径",
       prop: "component",
-      formatter: ({ path, component }) => isAllEmpty(component) ? path : component
+      formatter: ({ path, component }) =>
+        isAllEmpty(component) ? path : component
     },
     { label: "权限标识", prop: "auths" },
+    { label: "角色权限", prop: "roles", minWidth: 120 },
     {
       label: "排序",
       prop: "rank",
@@ -122,13 +159,11 @@ export function useMenu() {
       sortable: true,
       headerRenderer: () => (
         <span
-          class="cursor-pointer select-none flex items-center justify-center gap-1"
+          class="cursor-pointer select-none flex-c   gap-1"
           onClick={toggleRankOrder}
         >
           排序
-          <span class="text-xs">
-            {rankOrder.value === "asc" ? "↑" : "↓"}
-          </span>
+          <span class="text-xs">{rankOrder.value === "asc" ? "↑" : "↓"}</span>
         </span>
       )
     },
@@ -186,12 +221,16 @@ export function useMenu() {
     if (code === 0) {
       let newData = data;
       if (!isAllEmpty(form.title)) {
-        newData = newData.filter(item => transformI18n(item.title).includes(form.title));
+        newData = newData.filter(item =>
+          transformI18n(item.title).includes(form.title)
+        );
       }
       const tree = handleTree(newData);
       dataList.value = sortTreeByRank(tree, rankOrder.value);
     }
-    setTimeout(() => { loading.value = false; }, 500);
+    setTimeout(() => {
+      loading.value = false;
+    }, 500);
   }
 
   /** 初始化行拖拽（仅顶层行，rank 意义在顶层） */
@@ -204,16 +243,30 @@ export function useMenu() {
       animation: 200,
       handle: ".drag-handle",
       ghostClass: "sortable-ghost",
-      onEnd: async ({ newIndex, oldIndex }) => {
+      onEnd: async ({ item, newIndex, oldIndex }) => {
         if (newIndex === oldIndex) return;
-        // 仅对顶层列表重排（树形表格拖拽只处理同层）
-        const list = dataList.value;
-        const moved = list.splice(oldIndex, 1)[0];
-        list.splice(newIndex, 0, moved);
-        // 重新分配 rank 并保存
+        // 只取顶层菜单（parentId === 0）
+        const topList = dataList.value.filter(
+          (m: any) => !m.parentId || m.parentId === 0
+        );
+        // 根据被拖动行的 data-id 找到对应项
+        const dragId = Number(
+          item.querySelector("[data-id]")?.getAttribute("data-id") ?? 0
+        );
+        const dragItem = topList.find((m: any) => m.id === dragId);
+        if (!dragItem) {
+          // 兜底：按 DOM 索引操作
+          const moved = topList.splice(oldIndex, 1)[0];
+          topList.splice(newIndex, 0, moved);
+        } else {
+          const fromIdx = topList.indexOf(dragItem);
+          topList.splice(fromIdx, 1);
+          topList.splice(newIndex, 0, dragItem);
+        }
+        // 重新分配 rank 并批量保存
         const updates: Promise<any>[] = [];
-        list.forEach((item, idx) => {
-          const newRank = idx + 1;
+        topList.forEach((item: any, idx: number) => {
+          const newRank = (idx + 1) * 10; // 步长10，便于插入
           if (item.rank !== newRank) {
             item.rank = newRank;
             updates.push(updateMenu({ ...item }));
@@ -222,6 +275,7 @@ export function useMenu() {
         if (updates.length) {
           await Promise.all(updates);
           message("排序已保存", { type: "success" });
+          onSearch(); // 刷新列表
         }
       }
     });
@@ -259,6 +313,7 @@ export function useMenu() {
           leaveTransition: row?.leaveTransition ?? "",
           activePath: row?.activePath ?? "",
           auths: row?.auths ?? "",
+          roles: row?.roles ?? "",
           frameSrc: row?.frameSrc ?? "",
           frameLoading: row?.frameLoading ?? true,
           keepAlive: row?.keepAlive ?? false,
@@ -282,7 +337,9 @@ export function useMenu() {
             message(res.message || "操作失败", { type: "error" });
             return;
           }
-          message(`${title}菜单「${transformI18n(curData.title)}」成功`, { type: "success" });
+          message(`${title}菜单「${transformI18n(curData.title)}」成功`, {
+            type: "success"
+          });
           done();
           onSearch();
         }
@@ -303,16 +360,26 @@ export function useMenu() {
     ElMessageBox.confirm(
       `确认要删除菜单「<strong>${transformI18n(row.title)}</strong>」吗？`,
       "系统提示",
-      { confirmButtonText: "确定", cancelButtonText: "取消", type: "warning", dangerouslyUseHTMLString: true, draggable: true }
-    ).then(async () => {
-      const res = await deleteMenu({ id: row.id });
-      if (res.code !== 0) {
-        message(res.message || "删除失败", { type: "error" });
-        return;
+      {
+        confirmButtonText: "确定",
+        cancelButtonText: "取消",
+        type: "warning",
+        dangerouslyUseHTMLString: true,
+        draggable: true
       }
-      message(`删除菜单「${transformI18n(row.title)}」成功`, { type: "success" });
-      onSearch();
-    }).catch(() => {});
+    )
+      .then(async () => {
+        const res = await deleteMenu({ id: row.id });
+        if (res.code !== 0) {
+          message(res.message || "删除失败", { type: "error" });
+          return;
+        }
+        message(`删除菜单「${transformI18n(row.title)}」成功`, {
+          type: "success"
+        });
+        onSearch();
+      })
+      .catch(() => {});
   }
 
   onMounted(() => {

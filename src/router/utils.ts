@@ -27,7 +27,7 @@ const IFrame = () => import("@/layout/frame.vue");
 const modulesRoutes = import.meta.glob("/src/views/**/*.{vue,tsx}");
 
 // 动态路由
-import { getAsyncRoutes, getMenuShowLinkMap } from "@/api/routes";
+import { getAsyncRoutes, getMenuShowLinkMap, getMenuRankMap } from "@/api/routes";
 
 function handRank(routeInfo: any) {
   const { name, path, parentId, meta } = routeInfo;
@@ -155,7 +155,7 @@ function addPathMatch() {
 }
 
 /** 处理动态路由（后端返回的路由） */
-function handleAsyncRoutes(routeList, showLinkMap?: Record<string, boolean>) {
+function handleAsyncRoutes(routeList, showLinkMap?: Record<string, boolean>, rankMap?: Record<string, number>) {
   // 清除后端或 buildHierarchyTree 可能混入的非路由字段，防止 vue-router 报错
   function cleanRoute(route) {
     delete route.id;
@@ -167,7 +167,7 @@ function handleAsyncRoutes(routeList, showLinkMap?: Record<string, boolean>) {
   routeList.forEach(cleanRoute);
 
   if (routeList.length === 0) {
-    usePermissionStoreHook().handleWholeMenus(routeList, showLinkMap);
+    usePermissionStoreHook().handleWholeMenus(routeList, showLinkMap, rankMap);
   } else {
     formatFlatteningRoutes(addAsyncRoutes(routeList)).map(
       (v: RouteRecordRaw) => {
@@ -193,7 +193,7 @@ function handleAsyncRoutes(routeList, showLinkMap?: Record<string, boolean>) {
         }
       }
     );
-    usePermissionStoreHook().handleWholeMenus(routeList, showLinkMap);
+    usePermissionStoreHook().handleWholeMenus(routeList, showLinkMap, rankMap);
   }
   if (!useMultiTagsStoreHook().getMultiTagsCache) {
     useMultiTagsStoreHook().handleTags("equal", [
@@ -234,11 +234,12 @@ function initRouter() {
     return new Promise(resolve => {
       getAsyncRoutes().then(({ code, data }) => {
         if (code === 0) {
-          // 先获取 showLink 映射，注入后再处理路由，确保静态和动态路由的隐藏状态都能持久化
-          getMenuShowLinkMap()
-            .then(({ code: c, data: map }) => {
-              const showLinkMap = c === 0 && map ? map : undefined;
-              handleAsyncRoutes(cloneDeep(data), showLinkMap);
+          // 先获取 showLink 映射和 rank 映射，注入后再处理路由，确保静态和动态路由的显示状态和排序都能持久化
+          Promise.all([getMenuShowLinkMap(), getMenuRankMap()])
+            .then(([showRes, rankRes]) => {
+              const showLinkMap = showRes.code === 0 && showRes.data ? showRes.data : undefined;
+              const rankMap = rankRes.code === 0 && rankRes.data ? rankRes.data : undefined;
+              handleAsyncRoutes(cloneDeep(data), showLinkMap, rankMap);
             })
             .catch(() => {
               handleAsyncRoutes(cloneDeep(data));
@@ -357,17 +358,43 @@ function addAsyncRoutes(arrRoutes: Array<RouteRecordRaw>) {
           v.component = modulesRoutes[modulesRoutesKeys[exactIndex]];
         } else {
           // 如果精确匹配失败，尝试后缀匹配
-          const index = modulesRoutesKeys.findIndex(ev =>
-            ev.endsWith(`/${v.component}.vue`) || ev.endsWith(`/${v.component}.tsx`)
+          // 优先匹配 .vue 文件，然后才是 .tsx
+          const vueIndex = modulesRoutesKeys.findIndex(ev =>
+            ev.endsWith(`/${v.component}.vue`)
           );
-          v.component = modulesRoutes[modulesRoutesKeys[index]];
+          if (vueIndex !== -1) {
+            v.component = modulesRoutes[modulesRoutesKeys[vueIndex]];
+          } else {
+            const tsxIndex = modulesRoutesKeys.findIndex(ev =>
+              ev.endsWith(`/${v.component}.tsx`)
+            );
+            if (tsxIndex !== -1) {
+              v.component = modulesRoutes[modulesRoutesKeys[tsxIndex]];
+            }
+          }
         }
       } else {
         // 没有指定 component，使用 path 匹配
-        const index = modulesRoutesKeys.findIndex(ev =>
-          ev.endsWith(`${v.path}.vue`) || ev.endsWith(`${v.path}.tsx`) || ev.includes(v.path)
+        const vueIndex = modulesRoutesKeys.findIndex(ev =>
+          ev.endsWith(`${v.path}.vue`)
         );
-        v.component = modulesRoutes[modulesRoutesKeys[index]];
+        if (vueIndex !== -1) {
+          v.component = modulesRoutes[modulesRoutesKeys[vueIndex]];
+        } else {
+          const tsxIndex = modulesRoutesKeys.findIndex(ev =>
+            ev.endsWith(`${v.path}.tsx`)
+          );
+          if (tsxIndex !== -1) {
+            v.component = modulesRoutes[modulesRoutesKeys[tsxIndex]];
+          } else {
+            const includeIndex = modulesRoutesKeys.findIndex(ev =>
+              ev.includes(v.path)
+            );
+            if (includeIndex !== -1) {
+              v.component = modulesRoutes[modulesRoutesKeys[includeIndex]];
+            }
+          }
+        }
       }
     }
     if (v?.children && v.children.length) {

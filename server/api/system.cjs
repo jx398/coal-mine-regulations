@@ -457,4 +457,83 @@ module.exports = function registerSystemRoutes(app, db) {
       res.json({ code: 0, message: '操作成功', data: doc });
     } catch (err) { res.status(500).json({ code: 500, message: '服务器内部错误', data: {} }); }
   });
+
+  /* ── GET /menu/rank-map ─ 返回所有菜单 path -> rank 的映射 ── */
+  app.get('/menu/rank-map', (_req, res) => {
+    try {
+      const rows = db.prepare("SELECT path, rank FROM menus WHERE path != ''").all();
+      const map = {};
+      rows.forEach(r => { if (r.rank !== null && r.rank !== undefined) map[r.path] = r.rank; });
+      res.json({ code: 0, message: '操作成功', data: map });
+    } catch (err) { res.status(500).json({ code: 500, message: err.message, data: {} }); }
+  });
+
+  /* ── 菜单管理 POST /menu ── */
+  app.post('/menu', (req, res) => {
+    try {
+      const { title = '' } = req.body || {};
+      let rows = db.prepare(`SELECT id, parentId, menuType, title, name, path, component, rank,
+        icon, extraIcon, showLink, showParent, keepAlive, hiddenTag, fixedTag,
+        frameSrc, auths, redirect, roles FROM menus ORDER BY rank ASC, id ASC`).all();
+      if (title) rows = rows.filter(r => r.title && r.title.includes(title));
+      // 构建树
+      function buildTree(list) {
+        const map = {};
+        list.forEach(r => { map[r.id] = { ...r, children: [] }; });
+        const roots = [];
+        list.forEach(r => {
+          if (r.parentId && map[r.parentId]) map[r.parentId].children.push(map[r.id]);
+          else roots.push(map[r.id]);
+        });
+        function clean(nodes) {
+          nodes.forEach(n => { if (!n.children.length) delete n.children; else clean(n.children); });
+        }
+        clean(roots);
+        return roots;
+      }
+      res.json({ code: 0, message: '操作成功', data: buildTree(rows) });
+    } catch (err) { res.status(500).json({ code: 500, message: err.message, data: [] }); }
+  });
+
+  /* ── 新增菜单 POST /menu/add ── */
+  app.post('/menu/add', (req, res) => {
+    try {
+      const { parentId=0, menuType=0, title, name, path, component='', rank=99,
+        icon='', showLink=1, showParent=0, keepAlive=0, hiddenTag=0, fixedTag=0,
+        frameSrc='', auths='', redirect='', roles='' } = req.body || {};
+      if (!title) return res.json({ code: 10001, message: '菜单标题不能为空', data: {} });
+      const r = db.prepare(`INSERT INTO menus (parentId,menuType,title,name,path,component,rank,
+        icon,showLink,showParent,keepAlive,hiddenTag,fixedTag,frameSrc,auths,redirect,roles)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(parentId||0,menuType,title,name||'',path||'',component,rank,
+          icon,showLink,showParent,keepAlive,hiddenTag,fixedTag,frameSrc,auths,redirect,roles);
+      res.json({ code: 0, message: '新增成功', data: { id: r.lastInsertRowid } });
+    } catch (err) { res.status(500).json({ code: 500, message: err.message, data: {} }); }
+  });
+
+  /* ── 修改菜单 POST /menu/update ── */
+  app.post('/menu/update', (req, res) => {
+    try {
+      const { id, ...rest } = req.body || {};
+      if (!id) return res.json({ code: 10001, message: 'id不能为空', data: {} });
+      const allowed = ['parentId','menuType','title','name','path','component','rank',
+        'icon','showLink','showParent','keepAlive','hiddenTag','fixedTag','frameSrc','auths','redirect','roles'];
+      const sets = []; const params = [];
+      allowed.forEach(f => { if (rest[f] !== undefined) { sets.push(`${f}=?`); params.push(rest[f]); } });
+      if (!sets.length) return res.json({ code: 10001, message: '没有可更新的字段', data: {} });
+      params.push(id);
+      db.prepare(`UPDATE menus SET ${sets.join(',')} WHERE id=?`).run(...params);
+      res.json({ code: 0, message: '修改成功', data: {} });
+    } catch (err) { res.status(500).json({ code: 500, message: err.message, data: {} }); }
+  });
+
+  /* ── 删除菜单 POST /menu/delete ── */
+  app.post('/menu/delete', (req, res) => {
+    try {
+      const { id } = req.body || {};
+      if (!id) return res.json({ code: 10001, message: 'id不能为空', data: {} });
+      db.prepare('DELETE FROM menus WHERE id=? OR parentId=?').run(Number(id), Number(id));
+      res.json({ code: 0, message: '删除成功', data: {} });
+    } catch (err) { res.status(500).json({ code: 500, message: err.message, data: {} }); }
+  });
 };

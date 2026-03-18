@@ -5,7 +5,6 @@ import { message } from "@/utils/message";
 import FormDialog from "./form.vue";
 import {
   getRegulationDetail,
-  getRegulationContentChunk,
   addRegulation,
   updateRegulation
 } from "@/api/regulations";
@@ -21,6 +20,8 @@ const isEdit = !!id;
 const formRef = ref<any>(null);
 const pageReady = ref(false);
 const saving = ref(false);
+const dataLoading = ref(false);
+const dataLoadingText = ref("加载中…");
 const loadingProgress = ref(0);
 const loadingEta = ref("");
 let progressTimer: ReturnType<typeof setInterval> | null = null;
@@ -43,29 +44,34 @@ const formInline = ref<RegulationFormProps>({
 });
 
 onMounted(async () => {
-  // 先让组件渲染出来
   pageReady.value = true;
   if (!isEdit) return;
 
-  await nextTick(); // 等 FormDialog 挂载完成
+  await nextTick();
+  dataLoading.value = true;
+  dataLoadingText.value = "正在获取法规数据…";
 
   try {
     const res = await getRegulationDetail(id!);
     if (res.code === 0 && res.data) {
       const row = res.data as any;
-      const chunkRes = await getRegulationContentChunk(id!, 0);
+      dataLoadingText.value = "正在渲染正文内容…";
       formInline.value = {
         ...row,
-        content: chunkRes.code === 0 ? (chunkRes.data?.chunk ?? "") : "",
-        _hasMoreChunks: chunkRes.code === 0 ? chunkRes.data?.hasMore : false,
-        _contentTotal: chunkRes.code === 0 ? chunkRes.data?.total : 0
+        content: row.content || "",
+        _hasMoreChunks: false,
+        _contentTotal: (row.content || "").length
       } as any;
-      // 等 watch 触发后再调用 onDrawerOpened
       await nextTick();
       formRef.value?.onDrawerOpened?.();
+      // 等待渲染完成
+      await new Promise<void>(resolve => setTimeout(resolve, 100));
     }
   } catch (e: any) {
     message("加载失败：" + e.message, { type: "error" });
+  } finally {
+    dataLoading.value = false;
+    dataLoadingText.value = "";
   }
 });
 
@@ -77,18 +83,13 @@ async function handleSave() {
   try {
     valid = await formEl.validate();
   } catch {
-    return; // 校验失败
+    return;
   }
   if (!valid) return;
 
   saving.value = true;
   startProgressPolling();
   try {
-    // 如果还有未加载内容，先加载全部再保存
-    if (formRef.value?.hasMoreContent?.()) {
-      message("正文内容未完整加载，正在加载全部内容…", { type: "warning" });
-      await formRef.value?.loadAllContent?.();
-    }
     const data: RegulationFormProps = formRef.value?.getData?.() ?? formInline.value;
     const res = isEdit
       ? await updateRegulation(id!, data)
@@ -128,7 +129,13 @@ async function handleSave() {
       </div>
     </div>
 
-    <el-card v-if="pageReady" shadow="never">
+    <!-- 加载遮罩 -->
+    <div v-if="dataLoading" class="flex flex-col items-center justify-center py-20 gap-4">
+      <el-icon class="is-loading text-4xl text-(--el-color-primary)"><i class="i-ep:loading" /></el-icon>
+      <span class="text-sm text-(--el-text-color-secondary)">{{ dataLoadingText }}</span>
+    </div>
+
+    <el-card v-if="pageReady" v-show="!dataLoading" shadow="never">
       <FormDialog
         ref="formRef"
         :form-inline="formInline"
