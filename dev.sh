@@ -12,8 +12,11 @@ SERVER_DIR="$ROOT/server"
 PID_DIR="$ROOT/.pids"
 BACKEND_PID="$PID_DIR/backend.pid"
 FRONTEND_PID="$PID_DIR/frontend.pid"
+PPTIST_PID="$PID_DIR/pptist.pid"
 BACKEND_LOG="$SERVER_DIR/server.log"
 FRONTEND_LOG="$PID_DIR/frontend.log"
+PPTIST_LOG="$PID_DIR/pptist.log"
+PPTIST_DIR="/Users/jx398/Downloads/PPTist"
 
 mkdir -p "$PID_DIR"
 
@@ -84,6 +87,7 @@ do_start() {
   info "正在预检端口占用情况..."
   kill_port_process 5320 "后端"
   kill_port_process 8848 "前端"
+  kill_port_process 5555 "PPTist"
 
   # 启动后端
   if is_running "$BACKEND_PID"; then
@@ -117,19 +121,39 @@ do_start() {
     fi
   fi
 
+  # 启动 PPTist
+  if is_running "$PPTIST_PID"; then
+    warn "PPTist 已在运行 (PID $(cat "$PPTIST_PID"))"
+  else
+    info "正在启动 PPTist 服务 (端口 5555)..."
+    cd "$PPTIST_DIR"
+    nohup npm run dev >>"$PPTIST_LOG" 2>&1 &
+    echo $! > "$PPTIST_PID"
+    sleep 3
+    if is_running "$PPTIST_PID"; then
+      log "PPTist 启动成功 (PID $(cat "$PPTIST_PID"))，端口 5555"
+    else
+      err "PPTist 启动失败，请检查日志：$PPTIST_LOG"
+    fi
+    cd "$ROOT"
+  fi
+
   echo ""
   log "所有服务已准备就绪！"
   info "前端访问：http://localhost:8848"
   info "后端 API：http://localhost:5320"
+  info "PPTist：http://127.0.0.1:5555"
 }
 
 do_stop() {
   info "正在停止服务..."
   kill_pid "$FRONTEND_PID" "前端"
   kill_pid "$BACKEND_PID" "后端"
+  kill_pid "$PPTIST_PID" "PPTist"
   # 二次确认：根据端口强杀残留进程
   kill_port_process 5320 "后端"
   kill_port_process 8848 "前端"
+  kill_port_process 5555 "PPTist"
   log "服务已停止"
 }
 

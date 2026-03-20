@@ -20,7 +20,7 @@ async function onLogin() {
     if (res.code === 0 && res.data?.accessToken) {
       setToken(res.data as any);
       await initRouter();
-      const redirect = (router.currentRoute.value.query.redirect as string) || '/mobile/regulations';
+      const redirect = (router.currentRoute.value.query.redirect as string) || '/mobile/home';
       router.replace(redirect);
     } else {
       errMsg.value = res.message || '用户名或密码错误';

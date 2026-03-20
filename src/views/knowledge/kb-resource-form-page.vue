@@ -40,7 +40,9 @@ const ACCEPT_MAP: Record<string, string> = {
 const acceptTypes = computed(() => ACCEPT_MAP[type] ?? "*");
 
 const uploadUrl = computed(() =>
-  ["videos", "audios"].includes(type) ? "http://localhost:5320/upload/resource" : "http://localhost:5320/upload/attach"
+  ["videos", "audios"].includes(type)
+    ? "http://localhost:5320/upload/resource"
+    : "http://localhost:5320/upload/attach"
 );
 
 const loading = ref(false);
@@ -151,9 +153,10 @@ async function handleSave() {
 
   saving.value = true;
   try {
-    const res = isEdit.value && id
-      ? await updateKbResource(type, id, formData.value)
-      : await addKbResource(type, formData.value);
+    const res =
+      isEdit.value && id
+        ? await updateKbResource(type, id, formData.value)
+        : await addKbResource(type, formData.value);
     if (res.code === 0) {
       message(`${isEdit.value ? "修改" : "新增"}成功`, { type: "success" });
       router.back();
@@ -170,7 +173,7 @@ onMounted(loadData);
 
 <template>
   <div class="px-6 py-4">
-    <div class="flex items-center justify-between mb-4">
+    <div class="flex-bc mb-4">
       <div class="flex items-center gap-2">
         <el-button @click="router.back()">
           <el-icon><i class="i-ep:arrow-left" /></el-icon> 返回
@@ -181,16 +184,25 @@ onMounted(loadData);
       </div>
       <div class="flex items-center gap-2">
         <el-button @click="router.back()">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="handleSave">保存</el-button>
+        <el-button type="primary" :loading="saving" @click="handleSave"
+          >保存</el-button
+        >
       </div>
     </div>
 
-    <div v-if="loading" class="flex items-center justify-center py-20">
-      <el-icon class="is-loading text-4xl text-(--el-color-primary)"><i class="i-ep:loading" /></el-icon>
+    <div v-if="loading" class="flex-c py-20">
+      <el-icon class="is-loading text-4xl text-(--el-color-primary)"
+        ><i class="i-ep:loading"
+      /></el-icon>
     </div>
 
     <el-card v-else shadow="never">
-      <el-form ref="formRef" :model="formData" :rules="rules" label-width="90px">
+      <el-form
+        ref="formRef"
+        :model="formData"
+        :rules="rules"
+        label-width="90px"
+      >
         <el-form-item label="标题" prop="title">
           <el-input v-model="formData.title" clearable />
         </el-form-item>
@@ -205,7 +217,7 @@ onMounted(loadData);
         </el-form-item>
 
         <el-form-item label="上传文件">
-          <div class="flex items-center gap-3 flex-wrap">
+          <div class="flex flex-col gap-2 w-full">
             <el-upload
               :action="uploadUrl"
               :show-file-list="false"
@@ -213,17 +225,51 @@ onMounted(loadData);
               :on-success="handleFileUploadSuccess"
               :on-progress="() => (uploading = true)"
             >
-              <el-button :icon="useRenderIcon(Upload)" :loading="uploading">选择文件</el-button>
+              <el-button :icon="useRenderIcon(Upload)" :loading="uploading"
+                >选择文件</el-button
+              >
             </el-upload>
 
             <template v-if="formData.fileName || formData.fileUrl">
-              <span class="text-sm text-(--el-text-color-secondary)">
-                {{ formData.fileName || "已上传文件" }} ({{ formatFileSize(formData.fileSize) }})
-              </span>
-              <el-button v-if="formFileUrl" link type="primary" :icon="useRenderIcon(View)" @click="previewFormFile">预览</el-button>
-              <el-button v-if="formData.fileUrl" link type="danger" :icon="useRenderIcon(Delete)" @click="clearFormFile">删除</el-button>
+              <div
+                class="flex items-center gap-2 px-3 py-2 rounded-lg border border-(--el-color-success) bg-(--el-color-success-light-9)"
+              >
+                <i
+                  class="i-ep:document text-(--el-color-success) text-base shrink-0"
+                />
+                <span
+                  class="text-sm text-(--el-color-success) font-medium truncate flex-1"
+                  :title="formData.fileName"
+                >
+                  {{ formData.fileName || "已上传文件" }}
+                </span>
+                <span
+                  class="text-xs text-(--el-text-color-secondary) shrink-0"
+                  >{{ formatFileSize(formData.fileSize) }}</span
+                >
+                <el-button
+                  v-if="formFileUrl"
+                  link
+                  type="primary"
+                  size="small"
+                  :icon="useRenderIcon(View)"
+                  @click="previewFormFile"
+                  >预览</el-button
+                >
+                <el-button
+                  v-if="formData.fileUrl"
+                  link
+                  type="danger"
+                  size="small"
+                  :icon="useRenderIcon(Delete)"
+                  @click="clearFormFile"
+                  >删除</el-button
+                >
+              </div>
             </template>
-            <span v-else class="text-sm text-(--el-text-color-placeholder)">未选择文件</span>
+            <span v-else class="text-xs text-(--el-text-color-placeholder)"
+              >支持格式：{{ acceptTypes }}</span
+            >
           </div>
         </el-form-item>
 
@@ -236,12 +282,17 @@ onMounted(loadData);
               :on-success="handleCoverUploadSuccess"
               :on-progress="() => (coverUploading = true)"
             >
-              <el-button :icon="useRenderIcon(Upload)" :loading="coverUploading" plain>上传封面</el-button>
+              <el-button
+                :icon="useRenderIcon(Upload)"
+                :loading="coverUploading"
+                plain
+                >上传封面</el-button
+              >
             </el-upload>
             <el-image
               v-if="formData.coverUrl"
               :src="'http://localhost:5320' + formData.coverUrl"
-              style="width:60px;height:60px;border-radius:4px"
+              style="width: 60px; height: 60px; border-radius: 4px"
               fit="cover"
               :preview-src-list="['http://localhost:5320' + formData.coverUrl]"
               preview-teleported
@@ -272,9 +323,12 @@ onMounted(loadData);
       <iframe
         v-if="isPdf && formFileUrl"
         :src="formFileUrl"
-        style="width:100%;height:75vh;border:none;"
+        style="width: 100%; height: 75vh; border: none"
       />
-      <div v-else-if="isDocx && formFileUrl" style="height:75vh; overflow:auto;">
+      <div
+        v-else-if="isDocx && formFileUrl"
+        style="height: 75vh; overflow: auto"
+      >
         <DocxPreview :url="formFileUrl" :file-name="formData.fileName" />
       </div>
       <div v-else class="py-10 text-center text-(--el-text-color-secondary)">
@@ -282,9 +336,13 @@ onMounted(loadData);
       </div>
       <template #footer>
         <el-button @click="previewVisible = false">关闭</el-button>
-        <el-button v-if="formFileUrl" type="primary" @click="() => window.open(formFileUrl, '_blank')">新窗口打开</el-button>
+        <el-button
+          v-if="formFileUrl"
+          type="primary"
+          @click="() => window.open(formFileUrl, '_blank')"
+          >新窗口打开</el-button
+        >
       </template>
     </el-dialog>
   </div>
 </template>
-

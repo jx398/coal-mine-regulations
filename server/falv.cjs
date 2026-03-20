@@ -608,6 +608,7 @@ require('./api/favorites.cjs')(app, db);
 require('./api/permission.cjs')(app, db);
 require('./api/ai.cjs')(app, db);
 require('./api/kb-resources.cjs')(app, db);
+require('./api/convert.cjs')(app, db);
 require('./api/watermark.cjs')(app, db);
 
 app.get('/health', (_req, res) => {
@@ -615,7 +616,8 @@ app.get('/health', (_req, res) => {
   res.json({ status: 'ok', sqlite: info.ver, db: DB_PATH, time: new Date().toISOString() });
 });
 
-app.listen(PORT, () => {
+app.listen(PORT, '0.0.0.0', () => {
   console.log(`[falv] SQLite 数据库：${DB_PATH}`);
-  console.log(`[falv] Mock API 已启动：http://localhost:${PORT}`);
+  console.log(`[falv] Mock API 已启动：http://0.0.0.0:${PORT}`);
+  console.log(`[falv] 局域网访问：http://192.168.50.183:${PORT}`);
 });

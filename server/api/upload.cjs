@@ -42,10 +42,15 @@ module.exports = function registerUploadRoutes(app, db) {
         'application/pdf',
         'application/msword',
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.ms-powerpoint',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        'application/vnd.ms-excel',
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'application/epub+zip',
         'image/jpeg', 'image/png', 'image/gif', 'image/webp'
       ];
       if (allowed.includes(file.mimetype)) cb(null, true);
-      else cb(new Error('不支持的文件类型'));
+      else cb(new Error('不支持的文件类型：' + file.mimetype));
     }
   });
 
@@ -85,9 +90,56 @@ module.exports = function registerUploadRoutes(app, db) {
     }
   });
 
-  /* ── GET /uploads/:filename — 静态文件访问 ── */
-  const express = require('express');
-  app.use('/uploads', express.static(UPLOAD_DIR));
+  /* ── GET /uploads/:filename — 静态文件访问（支持 Range，视频/音频流式播放） ── */
+  app.get('/uploads/:filename', (req, res) => {
+    const filename = path.basename(req.params.filename);
+    const filepath = path.join(UPLOAD_DIR, filename);
+    if (!fs.existsSync(filepath)) return res.status(404).send('not found');
+
+    const stat = fs.statSync(filepath);
+    const total = stat.size;
+    const range = req.headers.range;
+
+    // 根据扩展名设置 Content-Type
+    const ext = path.extname(filename).toLowerCase();
+    const mimeMap = {
+      '.mp4': 'video/mp4', '.webm': 'video/webm', '.ogg': 'video/ogg', '.mov': 'video/quicktime',
+      '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.flac': 'audio/flac', '.aac': 'audio/aac',
+      '.pdf': 'application/pdf',
+      '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp',
+      '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      '.ppt': 'application/vnd.ms-powerpoint',
+      '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      '.doc': 'application/msword',
+    };
+    const contentType = mimeMap[ext] || 'application/octet-stream';
+
+    if (range) {
+      // 支持 Range 请求（视频/音频流式播放必须）
+      const parts = range.replace(/bytes=/, '').split('-');
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : total - 1;
+      const chunkSize = end - start + 1;
+
+      res.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${total}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': chunkSize,
+        'Content-Type': contentType,
+        'Access-Control-Allow-Origin': '*',
+      });
+      const stream = fs.createReadStream(filepath, { start, end });
+      stream.pipe(res);
+    } else {
+      res.writeHead(200, {
+        'Content-Length': total,
+        'Content-Type': contentType,
+        'Accept-Ranges': 'bytes',
+        'Access-Control-Allow-Origin': '*',
+      });
+      fs.createReadStream(filepath).pipe(res);
+    }
+  });
 
   // multer 错误处理
   app.use((err, _req, res, next) => {

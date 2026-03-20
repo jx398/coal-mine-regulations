@@ -17,7 +17,7 @@ export default {
       meta: {
         title: "PPT",
         keepAlive: true,
-        frameSrc: "https://pipipi-pikachu.github.io/PPTist/",
+        frameSrc: "http://127.0.0.1:5555/",
         frameLoading: false
       }
     }

@@ -61,3 +61,12 @@ export const updateKbResource = (type: KbResourceType, id: number, data: object)
 export const deleteKbResource = (type: KbResourceType, id: number) => {
   return http.request<KbResultItem>("delete", `/kb/${type}/${id}`);
 };
+
+/** 将 Office 文档转换为 PDF */
+export const convertToPdf = (fileUrl: string) => {
+  return http.request<{ code: number; message: string; data?: { url: string } }>(
+    "post",
+    "/convert/pdf",
+    { data: { fileUrl } }
+  );
+};

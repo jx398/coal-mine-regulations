@@ -26,6 +26,15 @@ const selectedRows = ref<KbResourceItem[]>([]);
 const searchForm = ref({ title: '', category: '', status: '' as number | '' });
 const pagination = ref({ currentPage: 1, pageSize: 15, total: 0 });
 
+const previewVisible = ref(false);
+const previewRow = ref<KbResourceItem | null>(null);
+
+const previewUrl = computed(() => {
+  if (!previewRow.value?.fileUrl) return "";
+  const url = previewRow.value.fileUrl;
+  return url.startsWith("http") ? url : `http://localhost:5320${url}`;
+});
+
 async function onSearch() {
   loading.value = true;
   const params: Record<string, any> = { page: pagination.value.currentPage, pageSize: pagination.value.pageSize };
@@ -47,6 +56,14 @@ function openEdit(row: KbResourceItem) {
 function openDetail(row: KbResourceItem) {
   if (!row?.id) return;
   router.push(`/knowledge/resource/${TYPE}/${row.id}`);
+}
+function openPreview(row: KbResourceItem) {
+  if (!row?.fileUrl) {
+    message("该音频未上传文件", { type: "warning" });
+    return;
+  }
+  previewRow.value = row;
+  previewVisible.value = true;
 }
 async function handleDelete(row: KbResourceItem) {
   const res = await deleteKbResource(TYPE, row.id!);
@@ -97,14 +114,16 @@ onMounted(() => onSearch());
         </el-table-column>
         <el-table-column prop="author" label="作者" width="100" show-overflow-tooltip />
         <el-table-column prop="category" label="分类" width="100" />
-        <el-table-column label="文件" min-width="160" show-overflow-tooltip>
+        <el-table-column label="文件" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">
-            <span
-              v-if="row.fileUrl"
-              class="text-(--el-color-primary) cursor-pointer hover:underline"
-              @click="openDetail(row)"
-            >{{ row.fileName || '点击查看' }}</span>
-            <span v-else class="text-(--el-text-color-placeholder)">未上传</span>
+            <div v-if="row.fileUrl" class="flex items-center gap-1">
+               <span
+                class="text-(--el-color-primary) cursor-pointer hover:underline truncate"
+                :title="row.fileName"
+                @click="openDetail(row)"
+              >{{ row.fileName || '点击预览' }}</span>
+            </div>
+            <el-tag v-else type="info" size="small" effect="plain">未上传</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="大小" width="90" align="center"><template #default="{ row }">{{ formatFileSize(row.fileSize) }}</template></el-table-column>
@@ -114,7 +133,8 @@ onMounted(() => onSearch());
         </el-table-column>
         <el-table-column label="操作" width="180" align="center" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" :icon="useRenderIcon(View)" @click="openDetail(row)">查看</el-button>
+            <el-button link type="primary" :icon="useRenderIcon(View)" @click="openPreview(row)">预览</el-button>
+            <el-button link type="primary" @click="openDetail(row)">详情</el-button>
             <el-button link type="primary" :icon="useRenderIcon(EditPen)" @click="openEdit(row)">修改</el-button>
             <el-popconfirm :title="`确认删除「${row.title}」？`" @confirm="handleDelete(row)"><template #reference><el-button link type="danger" :icon="useRenderIcon(Delete)">删除</el-button></template></el-popconfirm>
           </template>
@@ -125,5 +145,24 @@ onMounted(() => onSearch());
         @size-change="val => { pagination.pageSize=val; pagination.currentPage=1; onSearch(); }"
         @current-change="val => { pagination.currentPage=val; onSearch(); }" />
     </div>
+    <el-dialog
+      v-model="previewVisible"
+      :title="previewRow?.title || '音频预览'"
+      width="480px"
+      top="15vh"
+      draggable
+      :close-on-click-modal="false"
+    >
+      <div v-if="previewUrl" class="flex flex-col items-center gap-4 py-6">
+        <i class="i-ri:music-line text-5xl text-(--el-color-primary-light-3)" />
+        <audio :src="previewUrl" controls style="width:100%" />
+      </div>
+      <div v-else class="py-10 text-center text-(--el-text-color-secondary)">
+        该记录暂无可预览的音频文件
+      </div>
+      <template #footer>
+        <el-button @click="previewVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>

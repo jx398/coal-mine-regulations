@@ -85,6 +85,7 @@
     "mqtt": "4.3.7",
     "nprogress": "^0.2.0",
     "path-browserify": "^1.0.1",
+    "pdfjs-dist": "^5.5.207",
     "pinia": "^3.0.4",
     "pinyin-pro": "^3.28.0",
     "plus-pro-components": "^0.1.30",

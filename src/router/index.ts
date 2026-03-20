@@ -116,13 +116,39 @@ export function resetRouter() {
 }
 
 /** 路由白名单 */
-const whiteList = ["/login"];
+const whiteList = ["/login", "/mobile/login"];
+
+/** 判断是否移动端 */
+function isMobileDevice() {
+  return /Android|iPhone|iPad|iPod|Mobile|MicroMessenger/i.test(navigator.userAgent);
+}
 
 const { VITE_HIDE_HOME } = import.meta.env;
 
 router.beforeEach((to: ToRouteType, _from) => {
   to.meta.loaded = loadedPaths.has(to.path);
 
+  // 移动端自动跳转到移动端页面
+  if (isMobileDevice()) {
+    const userInfo = storageLocal().getItem<DataInfo<number>>(userKey);
+    const isLoggedIn = !!(Cookies.get(multipleTabsKey) && userInfo);
+
+    // 登录页：未登录放行，已登录跳首页
+    if (to.path === '/mobile/login') {
+      return isLoggedIn ? { path: '/mobile/home', replace: true } : true;
+    }
+
+    // 已在移动端页面：未登录跳登录页
+    if (to.path.startsWith('/mobile')) {
+      if (!isLoggedIn) return { path: '/mobile/login', query: { redirect: to.fullPath }, replace: true };
+      return true;
+    }
+
+    // 非移动端路径：重定向（放行知识库资源详情页）
+    if (to.path.startsWith('/knowledge/resource/')) return true;
+    if (isLoggedIn) return { path: '/mobile/home', replace: true };
+    return { path: '/mobile/login', replace: true };
+  }
   if (!to.meta.loaded) {
     NProgress.start();
   }

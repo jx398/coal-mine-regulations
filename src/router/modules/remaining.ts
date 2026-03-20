@@ -58,7 +58,7 @@ export default [
   // 移动端法规页面（无侧边栏/导航栏，全屏显示）
   {
     path: "/mobile",
-    redirect: "/mobile/regulations",
+    redirect: "/mobile/home",
     meta: { showLink: false }
   },
   {
@@ -78,6 +78,30 @@ export default [
     name: "MobileRegulationDetail",
     component: () => import("@/views/mobile/regulations/detail.vue"),
     meta: { title: "法规详情", showLink: false }
+  },
+  {
+    path: "/mobile/home",
+    name: "MobileHome",
+    component: () => import("@/views/mobile/home.vue"),
+    meta: { title: "首页", showLink: false }
+  },
+  {
+    path: "/mobile/list/:type",
+    name: "MobileResourceList",
+    component: () => import("@/views/mobile/resource-list.vue"),
+    meta: { title: "资源列表", showLink: false }
+  },
+  {
+    path: "/mobile/resource/:type/:id",
+    name: "MobileResourceDetail",
+    component: () => import("@/views/mobile/resource-detail.vue"),
+    meta: { title: "资源详情", showLink: false }
+  },
+  {
+    path: "/mobile/knowledge",
+    name: "MobileKnowledge",
+    component: () => import("@/views/mobile/knowledge/index.vue"),
+    meta: { title: "知识库", showLink: false }
   },
   {
     path: "/mobile/profile",
