@@ -29,7 +29,7 @@ export function useRegulations(tableRef: Ref) {
   const detailLoading = ref(false);
 
   function openDetail(row: any) {
-    router.push(`/regulations/detail/${row.id}`);
+    router.push(`/regulations/detail/${row.id}?from=manage`);
   }
 
   const form = reactive({

@@ -91,30 +91,30 @@ export const deleteRegulation = (id: number) => {
 
 /** 获取分类列表 */
 export const getCategoryList = () => {
-  return http.request<ResultCategories>("get", "/regulation-categories");
+  return http.request<ResultCategories>("get", "/kb-categories", { params: { type: 'regulations' } });
 };
 
 /** 获取分类树形列表 */
 export const getCategoryTree = () => {
-  return http.request<ResultCategories>("get", "/regulation-categories", { params: { tree: 1 } });
+  return http.request<ResultCategories>("get", "/kb-categories", { params: { type: 'regulations', tree: 1 } });
 };
 
 /** 新增分类 */
 export const addCategory = (data?: object) => {
-  return http.request<ResultItem>("post", "/regulation-categories", { data });
+  return http.request<ResultItem>("post", "/kb-categories", { data: { ...data as any, type: 'regulations' } });
 };
 
 /** 修改分类 */
 export const updateCategory = (id: number, data?: object) => {
-  return http.request<ResultItem>("put", `/regulation-categories/${id}`, { data });
+  return http.request<ResultItem>("put", `/kb-categories/${id}`, { data });
 };
 
 /** 删除分类 */
 export const deleteCategory = (id: number) => {
-  return http.request<ResultItem>("delete", `/regulation-categories/${id}`);
+  return http.request<ResultItem>("delete", `/kb-categories/${id}`);
 };
 
-/** 批量更新分类排序 */
+/** 批量更新分类排序（暂不支持，保留兼容） */
 export const updateCategorySort = (items: { id: number; sort: number }[]) => {
   return http.request<ResultItem>("post", "/regulation-categories/sort", { data: { items } });
 };

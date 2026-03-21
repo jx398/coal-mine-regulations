@@ -163,8 +163,12 @@ onMounted(() => loadList());
 
     <!-- 底部导航栏 -->
     <div class="m-tabbar">
-      <button class="m-tab active" @click="router.push('/mobile/regulations')">
+      <button class="m-tab" @click="router.push('/mobile/home')">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+        <span>首页</span>
+      </button>
+      <button class="m-tab active">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
         <span>法规</span>
       </button>
       <button class="m-tab" @click="router.push('/mobile/knowledge')">

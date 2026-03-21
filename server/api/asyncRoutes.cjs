@@ -67,9 +67,11 @@ module.exports = function registerAsyncRoutesRoutes(app, db) {
       frameSrc: r.frameSrc || undefined,
       frameLoading: (r.frameLoading === 0 || r.frameLoading === false) ? false : undefined,
       extraIcon: r.extraIcon || undefined,
-      enterTransition: r.enterTransition || undefined,
-      leaveTransition: r.leaveTransition || undefined,
       activePath: r.activePath || undefined,
+      transition: (r.enterTransition || r.leaveTransition) ? {
+        enterTransition: r.enterTransition || undefined,
+        leaveTransition: r.leaveTransition || undefined,
+      } : undefined,
     };
 
     // 清理 undefined 字段
@@ -92,8 +94,35 @@ module.exports = function registerAsyncRoutesRoutes(app, db) {
     '/ppt', '/mind-map', '/guide', '/menuoverflow', '/about', '/permission'
   ]);
 
-  app.get('/get-async-routes', (_req, res) => {
+  app.get('/get-async-routes', (req, res) => {
     try {
+      // 从 token 获取当前用户，过滤菜单
+      const token = (req.headers.authorization || '').replace('Bearer ', '').trim();
+      let allowedMenuIds = null; // null 表示不限制（admin）
+
+      if (token) {
+        const user = db.prepare('SELECT roles FROM users WHERE accessToken = ?').get(token);
+        if (user) {
+          const roleCodes = JSON.parse(user.roles || '[]');
+          // admin/superAdmin 不限制
+          if (!roleCodes.includes('admin') && !roleCodes.includes('superAdmin')) {
+            // 合并该用户所有角色的 menuIds
+            const allMenuIds = new Set();
+            if (roleCodes.length > 0) {
+              const placeholders = roleCodes.map(() => '?').join(',');
+              const roleRows = db.prepare(
+                `SELECT menuIds FROM roles WHERE code IN (${placeholders}) AND status = 1`
+              ).all(...roleCodes);
+              roleRows.forEach(r => {
+                const ids = JSON.parse(r.menuIds || '[]');
+                ids.forEach(id => allMenuIds.add(Number(id)));
+              });
+            }
+            allowedMenuIds = allMenuIds;
+          }
+        }
+      }
+
       const rows = db.prepare(
         `SELECT id, parentId, menuType, title, name, path, component, rank, redirect,
                 icon, extraIcon, enterTransition, leaveTransition, activePath,
@@ -115,7 +144,24 @@ module.exports = function registerAsyncRoutesRoutes(app, db) {
       }
       collectDescendants(dynamicRootIds);
 
-      const data = buildRouteTree(rows.filter(r => dynamicRootIds.has(r.id)));
+      let filteredRows = rows.filter(r => dynamicRootIds.has(r.id));
+
+      // 按角色 menuIds 过滤
+      if (allowedMenuIds !== null) {
+        // 先收集允许的节点（含所有祖先，保证树结构完整）
+        const allowedSet = new Set(allowedMenuIds);
+        // 向上补全父节点
+        function addAncestors(id) {
+          const row = rows.find(r => r.id === id);
+          if (!row || !row.parentId) return;
+          allowedSet.add(row.parentId);
+          addAncestors(row.parentId);
+        }
+        for (const id of [...allowedMenuIds]) addAncestors(id);
+        filteredRows = filteredRows.filter(r => allowedSet.has(r.id));
+      }
+
+      const data = buildRouteTree(filteredRows);
       res.json({ code: 0, message: '操作成功', data });
     } catch (err) {
       console.error('[get-async-routes]', err.message);
@@ -125,11 +171,39 @@ module.exports = function registerAsyncRoutesRoutes(app, db) {
 
   // ── GET /menu/showlink-map ─ 返回所有菜单 path -> showLink 的映射 ──────────
   // 前端用此接口在 initRouter 后同步静态路由的显示/隐藏状态
-  app.get('/menu/showlink-map', (_req, res) => {
+  app.get('/menu/showlink-map', (req, res) => {
     try {
-      const rows = db.prepare("SELECT path, showLink FROM menus WHERE path != ''").all();
+      // 按角色过滤（admin 不限制）
+      const token = (req.headers.authorization || '').replace('Bearer ', '').trim();
+      let allowedMenuIds = null;
+      if (token) {
+        const user = db.prepare('SELECT roles FROM users WHERE accessToken = ?').get(token);
+        if (user) {
+          const roleCodes = JSON.parse(user.roles || '[]');
+          if (!roleCodes.includes('admin') && !roleCodes.includes('superAdmin')) {
+            const allMenuIds = new Set();
+            if (roleCodes.length > 0) {
+              const placeholders = roleCodes.map(() => '?').join(',');
+              const roleRows = db.prepare(
+                `SELECT menuIds FROM roles WHERE code IN (${placeholders}) AND status = 1`
+              ).all(...roleCodes);
+              roleRows.forEach(r => {
+                JSON.parse(r.menuIds || '[]').forEach(id => allMenuIds.add(Number(id)));
+              });
+            }
+            allowedMenuIds = allMenuIds;
+          }
+        }
+      }
+      const rows = db.prepare("SELECT id, path, showLink FROM menus WHERE path != ''").all();
       const map = {};
-      rows.forEach(r => { map[r.path] = r.showLink === 1; });
+      rows.forEach(r => {
+        if (allowedMenuIds === null || allowedMenuIds.has(r.id)) {
+          map[r.path] = r.showLink === 1;
+        } else {
+          map[r.path] = false; // 无权限的菜单隐藏
+        }
+      });
       res.json({ code: 0, message: '操作成功', data: map });
     } catch (err) {
       res.status(500).json({ code: 500, message: err.message, data: {} });

@@ -26,27 +26,6 @@ const fileUrl = computed(() => {
 });
 
 const isPdf = computed(() => fileUrl.value.toLowerCase().includes('.pdf'));
-
-// PDF blob 预览（Android Chrome 不支持 iframe/object 直接加载跨域 PDF，用 blob URL 绕过）
-const pdfBlobUrl = ref('');
-const pdfLoading = ref(false);
-const pdfError = ref('');
-
-async function loadPdfBlob() {
-  if (!fileUrl.value || pdfBlobUrl.value) return;
-  pdfLoading.value = true;
-  pdfError.value = '';
-  try {
-    const resp = await fetch(fileUrl.value);
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const blob = await resp.blob();
-    pdfBlobUrl.value = URL.createObjectURL(blob);
-  } catch (e: any) {
-    pdfError.value = e.message ?? '加载失败';
-  } finally {
-    pdfLoading.value = false;
-  }
-}
 const isVideo = computed(() => /\.(mp4|webm|ogg|mov)$/i.test(fileUrl.value));
 const isAudio = computed(() => /\.(mp3|wav|ogg|flac|aac)$/i.test(fileUrl.value));
 const isImage = computed(() => /\.(jpg|jpeg|png|gif|webp)$/i.test(fileUrl.value));
@@ -68,8 +47,6 @@ onMounted(async () => {
     const res = await getKbResourceDetail(type, id);
     if (res.code === 0 && res.data) {
       row.value = res.data as KbResourceItem;
-      // PDF 自动预加载 blob
-      if (isPdf.value) loadPdfBlob();
     }
   } finally {
     loading.value = false;
@@ -109,26 +86,14 @@ onMounted(async () => {
         <div v-if="row.description" class="md-info-desc">{{ row.description }}</div>
       </div>
 
-      <!-- PDF 预览 -->
+      <!-- PDF 预览（PDF.js viewer，全平台含 Android Chrome 支持内嵌） -->
       <div v-if="isPdf" class="md-preview-wrap">
         <div class="md-preview-label">📄 PDF 预览</div>
-        <!-- 加载中 -->
-        <div v-if="pdfLoading" class="md-pdf-open-wrap">
-          <div class="md-spinner" />
-          <span style="font-size:13px;color:#999">正在加载 PDF…</span>
-        </div>
-        <!-- 加载成功：用 blob URL，Android Chrome 可直接渲染 -->
         <iframe
-          v-else-if="pdfBlobUrl"
-          :src="pdfBlobUrl"
+          :src="`${apiBase}/pdfjs/web/viewer.html?file=${encodeURIComponent(fileUrl)}`"
           class="md-iframe"
+          allow="fullscreen"
         />
-        <!-- 加载失败降级 -->
-        <div v-else class="md-pdf-open-wrap">
-          <div class="md-nopreview-icon">📄</div>
-          <div class="md-nopreview-text">{{ pdfError || '预览加载失败' }}</div>
-          <a :href="fileUrl" target="_blank" class="md-dl-btn">点击打开 PDF</a>
-        </div>
         <div class="md-pdf-fallback">
           <a :href="fileUrl" target="_blank" class="md-pdf-link">↗ 新窗口打开 PDF</a>
         </div>

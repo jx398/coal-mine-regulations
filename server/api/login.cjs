@@ -66,6 +66,59 @@ module.exports = function registerLoginRoutes(app, db) {
     });
   });
 
+  // POST /register — 用户注册
+  app.post('/register', (req, res) => {
+    const { username, password, nickname = '' } = req.body || {};
+    if (!username || !password)
+      return res.json({ code: 10001, message: '用户名和密码不能为空', data: {} });
+    if (username.length < 3 || username.length > 20)
+      return res.json({ code: 10001, message: '用户名长度应为3-20位', data: {} });
+    if (password.length < 6)
+      return res.json({ code: 10001, message: '密码长度不能少于6位', data: {} });
+    const exists = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
+    if (exists)
+      return res.json({ code: 10002, message: '用户名已存在', data: {} });
+    const now = Date.now();
+    const token = `token_${username}_${now}`;
+    const refreshToken = `refresh_${username}_${now}`;
+    db.prepare(`INSERT INTO users
+      (username, password, nickname, avatar, roles, permissions, status,
+       accessToken, refreshToken, expires, createTime)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+    ).run(
+      username, password,
+      nickname || username,
+      '',
+      JSON.stringify(['common']),
+      JSON.stringify([]),
+      1,
+      token, refreshToken,
+      '2030/10/30 23:59:59',
+      now
+    );
+    if (app.locals.logUtils) {
+      app.locals.logUtils.recordOperationLog(username, '用户管理', `注册新用户：${username}`, 1, req);
+    }
+    res.json({ code: 0, message: '注册成功', data: {} });
+  });
+
+  // POST /reset-password — 忘记密码（通过用户名重置）
+  app.post('/reset-password', (req, res) => {
+    const { username, newPassword } = req.body || {};
+    if (!username || !newPassword)
+      return res.json({ code: 10001, message: '用户名和新密码不能为空', data: {} });
+    if (newPassword.length < 6)
+      return res.json({ code: 10001, message: '密码长度不能少于6位', data: {} });
+    const user = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
+    if (!user)
+      return res.json({ code: 10002, message: '用户名不存在', data: {} });
+    db.prepare('UPDATE users SET password = ? WHERE username = ?').run(newPassword, username);
+    if (app.locals.logUtils) {
+      app.locals.logUtils.recordOperationLog(username, '用户管理', `重置密码：${username}`, 1, req);
+    }
+    res.json({ code: 0, message: '密码重置成功，请重新登录', data: {} });
+  });
+
   // POST /refresh-token
   app.post('/refresh-token', (req, res) => {
     const { refreshToken } = req.body || {};

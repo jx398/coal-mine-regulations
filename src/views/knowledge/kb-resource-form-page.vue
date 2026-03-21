@@ -8,6 +8,7 @@ import {
   updateKbResource
 } from "@/api/knowledge";
 import type { KbResourceItem, KbResourceType } from "@/api/knowledge";
+import { getKbCategories } from "@/api/kb-categories";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import DocxPreview from "@/components/DocxPreview/index.vue";
 import Upload from "~icons/ep/upload";
@@ -168,7 +169,13 @@ async function handleSave() {
   }
 }
 
-onMounted(loadData);
+const categories = ref<string[]>([]);
+async function loadCategories() {
+  const res = await getKbCategories(type);
+  if (res.code === 0 && res.data) categories.value = res.data.map(c => c.name);
+}
+
+onMounted(() => { loadCategories(); loadData(); });
 </script>
 
 <template>
@@ -210,7 +217,9 @@ onMounted(loadData);
           <el-input v-model="formData.author" clearable />
         </el-form-item>
         <el-form-item label="分类">
-          <el-input v-model="formData.category" clearable />
+          <el-select v-model="formData.category" placeholder="请选择分类" clearable>
+            <el-option v-for="cat in categories" :key="cat" :label="cat" :value="cat" />
+          </el-select>
         </el-form-item>
         <el-form-item label="描述">
           <el-input v-model="formData.description" type="textarea" :rows="3" />

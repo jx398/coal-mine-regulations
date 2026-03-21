@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from "vue";
+import { ref, onMounted, h } from "vue";
 import { useRouter } from "vue-router";
 import { message } from "@/utils/message";
 import { getKbResourceList, deleteKbResource } from "@/api/knowledge";
+import { getKbCategories } from "@/api/kb-categories";
 import type { KbResourceItem } from "@/api/knowledge";
+import { PureTableBar } from "@/components/RePureTableBar";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import EditPen from "~icons/ep/edit-pen";
 import Delete from "~icons/ep/delete";
@@ -15,23 +17,58 @@ import View from "~icons/ep/view";
 defineOptions({ name: "KnowledgeCoursewareManage" });
 
 const router = useRouter();
-
 const TYPE = "courseware" as const;
 const TYPE_NAME = "课件";
 
+const tableRef = ref();
+const formRef = ref();
 const loading = ref(false);
 const dataList = ref<KbResourceItem[]>([]);
 const total = ref(0);
-const selectedRows = ref<KbResourceItem[]>([]);
+const selectedNum = ref(0);
 const searchForm = ref({ title: "", category: "", status: "" as number | "" });
 const pagination = ref({ currentPage: 1, pageSize: 15, total: 0 });
+const categories = ref<string[]>([]);
 
+function formatFileSize(size?: number) {
+  if (!size) return "-";
+  if (size < 1024) return size + " B";
+  if (size < 1048576) return (size / 1024).toFixed(1) + " KB";
+  return (size / 1048576).toFixed(1) + " MB";
+}
+
+const columns: TableColumnList = [
+  { type: "selection", width: 48, reserveSelection: true, fixed: "left" },
+  { type: "index", label: "序号", width: 60, align: "center" },
+  {
+    label: "标题", prop: "title", minWidth: 200, showOverflowTooltip: true,
+    cellRenderer: ({ row }) =>
+      h("span", { class: "text-(--el-color-primary) cursor-pointer hover:underline", onClick: () => openDetail(row) }, row.title)
+  },
+  { label: "作者", prop: "author", width: 100, showOverflowTooltip: true },
+  { label: "分类", prop: "category", width: 100 },
+  {
+    label: "文件", minWidth: 180, showOverflowTooltip: true,
+    cellRenderer: ({ row }) => row.fileUrl
+      ? h("span", { class: "text-(--el-color-primary) cursor-pointer hover:underline truncate", title: row.fileName, onClick: () => openDetail(row) }, row.fileName || "点击预览")
+      : h("el-tag", { type: "info", size: "small", effect: "plain" }, () => "未上传")
+  },
+  { label: "大小", width: 90, align: "center", cellRenderer: ({ row }) => formatFileSize(row.fileSize) },
+  { label: "排序", prop: "sort", width: 70, align: "center" },
+  {
+    label: "状态", width: 80, align: "center",
+    cellRenderer: ({ row }) => h("el-tag", { type: row.status === 1 ? "success" : "info", size: "small" }, () => row.status === 1 ? "已发布" : "已下架")
+  },
+  { label: "操作", fixed: "right", width: 160, slot: "operation" }
+];
+
+async function loadCategories() {
+  const res = await getKbCategories(TYPE);
+  if (res.code === 0 && res.data) categories.value = res.data.map((c: any) => c.name);
+}
 async function onSearch() {
   loading.value = true;
-  const params: Record<string, any> = {
-    page: pagination.value.currentPage,
-    pageSize: pagination.value.pageSize
-  };
+  const params: Record<string, any> = { page: pagination.value.currentPage, pageSize: pagination.value.pageSize };
   if (searchForm.value.title) params.title = searchForm.value.title;
   if (searchForm.value.category) params.category = searchForm.value.category;
   if (searchForm.value.status !== "") params.status = searchForm.value.status;
@@ -43,236 +80,78 @@ async function onSearch() {
   }
   loading.value = false;
 }
-function resetSearch() {
-  searchForm.value = { title: "", category: "", status: "" };
-  pagination.value.currentPage = 1;
-  onSearch();
-}
-function openAdd() {
-  router.push(`/knowledge/resource/${TYPE}/new`);
-}
-function openEdit(row: KbResourceItem) {
-  if (!row?.id) return;
-  router.push(`/knowledge/resource/${TYPE}/edit/${row.id}`);
-}
-function openDetail(row: KbResourceItem) {
-  if (!row?.id) return;
-  router.push(`/knowledge/resource/${TYPE}/${row.id}`);
-}
+function resetSearch() { searchForm.value = { title: "", category: "", status: "" }; pagination.value.currentPage = 1; onSearch(); }
+function openAdd() { router.push(`/knowledge/resource/${TYPE}/new`); }
+function openEdit(row: KbResourceItem) { if (row?.id) router.push(`/knowledge/resource/${TYPE}/edit/${row.id}`); }
+function openDetail(row: KbResourceItem) { if (row?.id) router.push(`/knowledge/resource/${TYPE}/${row.id}`); }
 async function handleDelete(row: KbResourceItem) {
   const res = await deleteKbResource(TYPE, row.id!);
-  if (res.code === 0) {
-    message("删除成功", { type: "success" });
-    onSearch();
-  } else message(res.message ?? "删除失败", { type: "error" });
+  if (res.code === 0) { message("删除成功", { type: "success" }); onSearch(); }
+  else message(res.message ?? "删除失败", { type: "error" });
 }
-async function handleBatchDelete() {
-  if (!selectedRows.value.length) return;
-  for (const row of selectedRows.value) await deleteKbResource(TYPE, row.id!);
-  message(`已删除 ${selectedRows.value.length} 条`, { type: "success" });
-  selectedRows.value = [];
-  onSearch();
-}
-function handleSelectionChange(rows: KbResourceItem[]) {
-  selectedRows.value = rows;
-}
-function formatFileSize(size?: number) {
-  if (!size) return "-";
-  if (size < 1024) return size + " B";
-  if (size < 1048576) return (size / 1024).toFixed(1) + " KB";
-  return (size / 1048576).toFixed(1) + " MB";
-}
-onMounted(() => onSearch());
+function handleSelectionChange(rows: KbResourceItem[]) { selectedNum.value = rows.length; }
+function onSelectionCancel() { tableRef.value?.getTableRef()?.clearSelection(); selectedNum.value = 0; }
+function handleSizeChange(val: number) { pagination.value.pageSize = val; pagination.value.currentPage = 1; onSearch(); }
+function handleCurrentChange(val: number) { pagination.value.currentPage = val; onSearch(); }
+
+onMounted(() => { loadCategories(); onSearch(); });
 </script>
 
 <template>
   <div class="main">
-    <el-form
-      :inline="true"
-      :model="searchForm"
-      class="search-form bg-bg_color w-full pl-8 pt-3 overflow-auto"
-    >
-      <el-form-item label="标题"
-        ><el-input
-          v-model="searchForm.title"
-          placeholder="请输入标题"
-          clearable
-          class="w-52!"
-          @keyup.enter="onSearch"
-      /></el-form-item>
-      <el-form-item label="分类"
-        ><el-input
-          v-model="searchForm.category"
-          placeholder="请输入分类"
-          clearable
-          class="w-36!"
-      /></el-form-item>
+    <el-form ref="formRef" :inline="true" :model="searchForm" class="search-form bg-bg_color w-full pl-8 pt-3 overflow-auto">
+      <el-form-item label="标题">
+        <el-input v-model="searchForm.title" placeholder="请输入标题" clearable class="w-52!" @keyup.enter="onSearch" />
+      </el-form-item>
+      <el-form-item label="分类">
+        <el-select v-model="searchForm.category" placeholder="请选择分类" clearable class="w-36!">
+          <el-option v-for="cat in categories" :key="cat" :label="cat" :value="cat" />
+        </el-select>
+      </el-form-item>
       <el-form-item label="状态">
-        <el-select
-          v-model="searchForm.status"
-          placeholder="请选择"
-          clearable
-          class="w-28!"
-        >
-          <el-option :value="1" label="已发布" /><el-option
-            :value="0"
-            label="已下架"
-          />
+        <el-select v-model="searchForm.status" placeholder="请选择" clearable class="w-28!">
+          <el-option :value="1" label="已发布" /><el-option :value="0" label="已下架" />
         </el-select>
       </el-form-item>
       <el-form-item>
-        <el-button
-          type="primary"
-          :icon="useRenderIcon(Search)"
-          :loading="loading"
-          @click="onSearch"
-          >搜索</el-button
-        >
-        <el-button :icon="useRenderIcon(Refresh)" @click="resetSearch"
-          >重置</el-button
-        >
+        <el-button type="primary" :icon="useRenderIcon(Search)" :loading="loading" @click="onSearch">搜索</el-button>
+        <el-button :icon="useRenderIcon(Refresh)" @click="resetSearch">重置</el-button>
       </el-form-item>
     </el-form>
-    <div class="mx-4 mt-3">
-      <div class="flex-bc mb-3">
-        <div class="flex items-center gap-2">
-          <span class="text-base font-semibold">{{ TYPE_NAME }}管理</span
-          ><el-tag v-if="total > 0" type="info" size="small"
-            >共 {{ total }} 条</el-tag
-          >
+
+    <PureTableBar :title="`${TYPE_NAME}管理`" :columns="columns" @refresh="onSearch">
+      <template #buttons>
+        <el-button type="primary" :icon="useRenderIcon(AddFill)" @click="openAdd">新增{{ TYPE_NAME }}</el-button>
+      </template>
+      <template v-slot="{ size, dynamicColumns }">
+        <div v-if="selectedNum > 0" v-motion-fade class="bg-(--el-fill-color-light) w-full h-11.5 mb-2 pl-4 flex items-center">
+          <div class="flex-auto">
+            <span class="text-[rgba(42,46,54,0.5)] dark:text-[rgba(220,220,242,0.5)]">已选 {{ selectedNum }} 项</span>
+            <el-button type="primary" text @click="onSelectionCancel">取消选择</el-button>
+          </div>
         </div>
-        <div class="flex gap-2">
-          <el-button
-            v-if="selectedRows.length > 0"
-            type="danger"
-            plain
-            :icon="useRenderIcon(Delete)"
-            @click="handleBatchDelete"
-            >批量删除({{ selectedRows.length }})</el-button
-          >
-          <el-button
-            type="primary"
-            :icon="useRenderIcon(AddFill)"
-            @click="openAdd"
-            >新增{{ TYPE_NAME }}</el-button
-          >
-        </div>
-      </div>
-      <el-table
-        v-loading="loading"
-        :data="dataList"
-        border
-        stripe
-        row-key="id"
-        style="width: 100%"
-        @selection-change="handleSelectionChange"
-      >
-        <template #empty
-          ><el-empty :description="`暂无${TYPE_NAME}数据`"
-        /></template>
-        <el-table-column type="selection" width="48" align="center" />
-        <el-table-column type="index" label="序号" width="60" align="center" />
-        <el-table-column
-          prop="title"
-          label="标题"
-          min-width="200"
-          show-overflow-tooltip
+        <pure-table
+          ref="tableRef" row-key="id" adaptive :adaptiveConfig="{ offsetBottom: 108 }"
+          align-whole="center" table-layout="auto" :loading="loading" :size="size"
+          :data="dataList" :columns="dynamicColumns" :pagination="{ ...pagination, size }"
+          :header-cell-style="{ background: 'var(--el-fill-color-light)', color: 'var(--el-text-color-primary)' }"
+          @selection-change="handleSelectionChange"
+          @page-size-change="handleSizeChange"
+          @page-current-change="handleCurrentChange"
         >
-          <template #default="{ row }"
-            ><span
-              class="text-(--el-color-primary) cursor-pointer hover:underline"
-              @click="openDetail(row)"
-              >{{ row.title }}</span
-            ></template
-          >
-        </el-table-column>
-        <el-table-column
-          prop="author"
-          label="作者"
-          width="100"
-          show-overflow-tooltip
-        />
-        <el-table-column prop="category" label="分类" width="100" />
-        <el-table-column label="文件" min-width="180" show-overflow-tooltip>
-          <template #default="{ row }">
-            <div v-if="row.fileUrl" class="flex items-center gap-1">
-              <span
-                class="text-(--el-color-primary) cursor-pointer hover:underline truncate"
-                :title="row.fileName"
-                @click="openDetail(row)"
-                >{{ row.fileName || "点击预览" }}</span
-              >
-            </div>
-            <el-tag v-else type="info" size="small" effect="plain"
-              >未上传</el-tag
-            >
+          <template #operation="{ row }">
+            <el-button class="reset-margin" link type="primary" :size="size" :icon="useRenderIcon(View)" @click="openDetail(row)">查看</el-button>
+            <el-button class="reset-margin" link type="primary" :size="size" :icon="useRenderIcon(EditPen)" @click="openEdit(row)">修改</el-button>
+            <el-popconfirm :title="`确认删除「${row.title}」？`" @confirm="handleDelete(row)">
+              <template #reference><el-button class="reset-margin" link type="danger" :size="size" :icon="useRenderIcon(Delete)">删除</el-button></template>
+            </el-popconfirm>
           </template>
-        </el-table-column>
-        <el-table-column label="大小" width="90" align="center"
-          ><template #default="{ row }">{{
-            formatFileSize(row.fileSize)
-          }}</template></el-table-column
-        >
-        <el-table-column prop="sort" label="排序" width="70" align="center" />
-        <el-table-column label="状态" width="80" align="center">
-          <template #default="{ row }"
-            ><el-tag
-              :type="row.status === 1 ? 'success' : 'info'"
-              size="small"
-              >{{ row.status === 1 ? "已发布" : "已下架" }}</el-tag
-            ></template
-          >
-        </el-table-column>
-        <el-table-column label="操作" width="180" align="center" fixed="right">
-          <template #default="{ row }">
-            <el-button
-              link
-              type="primary"
-              :icon="useRenderIcon(View)"
-              @click="openDetail(row)"
-              >查看</el-button
-            >
-            <el-button
-              link
-              type="primary"
-              :icon="useRenderIcon(EditPen)"
-              @click="openEdit(row)"
-              >修改</el-button
-            >
-            <el-popconfirm
-              :title="`确认删除「${row.title}」？`"
-              @confirm="handleDelete(row)"
-              ><template #reference
-                ><el-button link type="danger" :icon="useRenderIcon(Delete)"
-                  >删除</el-button
-                ></template
-              ></el-popconfirm
-            >
-          </template>
-        </el-table-column>
-      </el-table>
-      <el-pagination
-        v-if="total > 0"
-        v-model:current-page="pagination.currentPage"
-        v-model:page-size="pagination.pageSize"
-        :total="total"
-        :page-sizes="[15, 30, 50]"
-        layout="total, sizes, prev, pager, next, jumper"
-        class="mt-4 justify-end"
-        @size-change="
-          val => {
-            pagination.pageSize = val;
-            pagination.currentPage = 1;
-            onSearch();
-          }
-        "
-        @current-change="
-          val => {
-            pagination.currentPage = val;
-            onSearch();
-          }
-        "
-      />
-    </div>
+        </pure-table>
+      </template>
+    </PureTableBar>
   </div>
 </template>
+
+<style lang="scss" scoped>
+.search-form { :deep(.el-form-item) { margin-bottom: 12px; } }
+</style>

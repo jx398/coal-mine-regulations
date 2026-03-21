@@ -1,154 +1,125 @@
 <script setup lang="ts">
-import { useI18n } from "vue-i18n";
 import { ref, reactive } from "vue";
 import Motion from "../utils/motion";
 import { message } from "@/utils/message";
-import { updateRules } from "../utils/rule";
-import type { FormInstance } from "element-plus";
-import { useVerifyCode } from "../utils/verifyCode";
-import { $t, transformI18n } from "@/plugins/i18n";
+import { http } from "@/utils/http";
+import type { FormInstance, FormRules } from "element-plus";
 import { useUserStoreHook } from "@/store/modules/user";
 import { useRenderIcon } from "@/components/ReIcon/src/hooks";
 import Lock from "~icons/ri/lock-fill";
-import Iphone from "~icons/ep/iphone";
-import Keyhole from "~icons/ri/shield-keyhole-line";
+import User from "~icons/ri/user-3-fill";
 
-const { t } = useI18n();
 const loading = ref(false);
 const ruleForm = reactive({
-  phone: "",
-  verifyCode: "",
-  password: "",
+  username: "",
+  newPassword: "",
   repeatPassword: ""
 });
 const ruleFormRef = ref<FormInstance>();
-const { isDisabled, text } = useVerifyCode();
-const repeatPasswordRule = [
-  {
-    validator: (rule, value, callback) => {
-      if (value === "") {
-        callback(new Error(transformI18n($t("login.purePassWordSureReg"))));
-      } else if (ruleForm.password !== value) {
-        callback(
-          new Error(transformI18n($t("login.purePassWordDifferentReg")))
-        );
-      } else {
-        callback();
-      }
-    },
-    trigger: "blur"
-  }
-];
 
-const onUpdate = async (formEl: FormInstance | undefined) => {
-  loading.value = true;
+const rules = reactive<FormRules>({
+  username: [
+    { required: true, message: '请输入用户名', trigger: 'blur' }
+  ],
+  newPassword: [
+    { required: true, message: '请输入新密码', trigger: 'blur' },
+    { min: 6, message: '密码不能少于6位', trigger: 'blur' }
+  ],
+  repeatPassword: [
+    {
+      validator: (_rule, value, callback) => {
+        if (!value) callback(new Error('请再次输入新密码'));
+        else if (value !== ruleForm.newPassword) callback(new Error('两次密码不一致'));
+        else callback();
+      },
+      trigger: 'blur'
+    }
+  ]
+});
+
+const onReset = async (formEl: FormInstance | undefined) => {
   if (!formEl) return;
-  await formEl.validate(valid => {
-    if (valid) {
-      // 模拟请求，需根据实际开发进行修改
-      setTimeout(() => {
-        message(transformI18n($t("login.purePassWordUpdateReg")), {
-          type: "success"
-        });
-        loading.value = false;
-      }, 2000);
-    } else {
+  await formEl.validate(async valid => {
+    if (!valid) return;
+    loading.value = true;
+    try {
+      const res = await http.request<any>('post', '/reset-password', {
+        data: {
+          username: ruleForm.username,
+          newPassword: ruleForm.newPassword
+        }
+      });
+      if (res.code === 0) {
+        message('密码重置成功，请重新登录', { type: 'success' });
+        useUserStoreHook().SET_CURRENTPAGE(0);
+      } else {
+        message(res.message || '重置失败', { type: 'error' });
+      }
+    } catch {
+      message('网络异常，请重试', { type: 'error' });
+    } finally {
       loading.value = false;
     }
   });
 };
 
 function onBack() {
-  useVerifyCode().end();
   useUserStoreHook().SET_CURRENTPAGE(0);
 }
 </script>
 
 <template>
-  <el-form
-    ref="ruleFormRef"
-    :model="ruleForm"
-    :rules="updateRules"
-    size="large"
-  >
+  <el-form ref="ruleFormRef" :model="ruleForm" :rules="rules" size="large">
     <Motion>
-      <el-form-item prop="phone">
+      <el-form-item prop="username">
         <el-input
-          v-model="ruleForm.phone"
+          v-model="ruleForm.username"
           clearable
-          :placeholder="t('login.purePhone')"
-          :prefix-icon="useRenderIcon(Iphone)"
+          placeholder="请输入用户名"
+          :prefix-icon="useRenderIcon(User)"
         />
       </el-form-item>
     </Motion>
 
     <Motion :delay="100">
-      <el-form-item prop="verifyCode">
-        <div class="w-full flex justify-between">
-          <el-input
-            v-model="ruleForm.verifyCode"
-            clearable
-            :placeholder="t('login.pureSmsVerifyCode')"
-            :prefix-icon="useRenderIcon(Keyhole)"
-          />
-          <el-button
-            :disabled="isDisabled"
-            class="ml-2!"
-            @click="useVerifyCode().start(ruleFormRef, 'phone')"
-          >
-            {{
-              text.length > 0
-                ? text + t("login.pureInfo")
-                : t("login.pureGetVerifyCode")
-            }}
-          </el-button>
-        </div>
+      <el-form-item prop="newPassword">
+        <el-input
+          v-model="ruleForm.newPassword"
+          clearable
+          show-password
+          placeholder="请输入新密码（至少6位）"
+          :prefix-icon="useRenderIcon(Lock)"
+        />
       </el-form-item>
     </Motion>
 
     <Motion :delay="150">
-      <el-form-item prop="password">
+      <el-form-item prop="repeatPassword">
         <el-input
-          v-model="ruleForm.password"
+          v-model="ruleForm.repeatPassword"
           clearable
           show-password
-          :placeholder="t('login.purePassword')"
+          placeholder="请再次输入新密码"
           :prefix-icon="useRenderIcon(Lock)"
         />
       </el-form-item>
     </Motion>
 
     <Motion :delay="200">
-      <el-form-item :rules="repeatPasswordRule" prop="repeatPassword">
-        <el-input
-          v-model="ruleForm.repeatPassword"
-          clearable
-          show-password
-          :placeholder="t('login.pureSure')"
-          :prefix-icon="useRenderIcon(Lock)"
-        />
-      </el-form-item>
-    </Motion>
-
-    <Motion :delay="250">
       <el-form-item>
         <el-button
           class="w-full"
           size="default"
           type="primary"
           :loading="loading"
-          @click="onUpdate(ruleFormRef)"
-        >
-          {{ t("login.pureDefinite") }}
-        </el-button>
+          @click="onReset(ruleFormRef)"
+        >重置密码</el-button>
       </el-form-item>
     </Motion>
 
-    <Motion :delay="300">
+    <Motion :delay="250">
       <el-form-item>
-        <el-button class="w-full" size="default" @click="onBack">
-          {{ t("login.pureBack") }}
-        </el-button>
+        <el-button class="w-full" size="default" @click="onBack">返回登录</el-button>
       </el-form-item>
     </Motion>
   </el-form>

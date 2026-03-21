@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, onMounted } from "vue";
 import ReCol from "@/components/ReCol";
 import { formRules } from "./utils/rule";
 import { FormProps } from "./utils/types";
@@ -7,6 +7,7 @@ import { transformI18n } from "@/plugins/i18n";
 import { IconSelect } from "@/components/ReIcon";
 import Segmented from "@/components/ReSegmented";
 import ReAnimateSelector from "@/components/ReAnimateSelector";
+import { getRoleList } from "@/api/system";
 import {
   menuTypeOptions,
   showLinkOptions,
@@ -47,6 +48,36 @@ const props = withDefaults(defineProps<FormProps>(), {
 
 const ruleFormRef = ref();
 const newFormInline = ref(props.formInline);
+
+// 系统角色列表
+const roleOptions = ref<{ label: string; value: string }>([]);
+
+async function loadRoles() {
+  try {
+    const res = await getRoleList({ pageSize: 200, currentPage: 1 });
+    if (res.code === 0 && res.data?.list) {
+      roleOptions.value = res.data.list
+        .filter((r: any) => r.status === 1)
+        .map((r: any) => ({ label: r.name, value: r.code }));
+    }
+  } catch (e) { /* ignore */ }
+}
+
+// roles 字段：string <-> string[]互转
+const rolesArray = ref<string[]>([]);
+
+// 初始化时把逗号字符串转为数组
+onMounted(async () => {
+  await loadRoles();
+  rolesArray.value = newFormInline.value.roles
+    ? newFormInline.value.roles.split(',').map((s: string) => s.trim()).filter(Boolean)
+    : [];
+});
+
+// 选择变化时同步回字符串
+function onRolesChange(val: string[]) {
+  newFormInline.value.roles = val.join(',');
+}
 
 function getRef() {
   return ruleFormRef.value;
@@ -234,11 +265,24 @@ defineExpose({ getRef });
 
       <re-col :value="12" :xs="24" :sm="24">
         <el-form-item label="角色权限">
-          <el-input
-            v-model="newFormInline.roles"
+          <el-select
+            v-model="rolesArray"
+            multiple
             clearable
-            placeholder="角色标识，多个用逗号分隔，留空表示所有人可见"
-          />
+            filterable
+            collapse-tags
+            collapse-tags-tooltip
+            placeholder="留空表示所有人可见"
+            class="w-full"
+            @change="onRolesChange"
+          >
+            <el-option
+              v-for="r in roleOptions"
+              :key="r.value"
+              :label="r.label"
+              :value="r.value"
+            />
+          </el-select>
         </el-form-item>
       </re-col>
 

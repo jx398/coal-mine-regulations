@@ -86,7 +86,7 @@ kill_pid() {
 do_start() {
   info "正在预检端口占用情况..."
   kill_port_process 5320 "后端"
-  kill_port_process 8848 "前端"
+  kill_port_process 8849 "前端"
   kill_port_process 5555 "PPTist"
 
   # 启动后端
@@ -115,7 +115,7 @@ do_start() {
     echo $! > "$FRONTEND_PID"
     sleep 3
     if is_running "$FRONTEND_PID"; then
-      log "前端启动成功 (PID $(cat "$FRONTEND_PID"))，端口 8848"
+      log "前端启动成功 (PID $(cat "$FRONTEND_PID"))，端口 8849"
     else
       err "前端启动失败，请检查日志：$FRONTEND_LOG"
     fi
@@ -140,7 +140,7 @@ do_start() {
 
   echo ""
   log "所有服务已准备就绪！"
-  info "前端访问：http://localhost:8848"
+  info "前端访问：http://localhost:8849"
   info "后端 API：http://localhost:5320"
   info "PPTist：http://127.0.0.1:5555"
 }
@@ -152,7 +152,7 @@ do_stop() {
   kill_pid "$PPTIST_PID" "PPTist"
   # 二次确认：根据端口强杀残留进程
   kill_port_process 5320 "后端"
-  kill_port_process 8848 "前端"
+  kill_port_process 8849 "前端"
   kill_port_process 5555 "PPTist"
   log "服务已停止"
 }
@@ -175,10 +175,10 @@ do_status() {
     echo -e "  后端服务 (5320)：${RED}○ 已停止${NC}"
   fi
 
-  if lsof -i:8848 >/dev/null 2>&1; then
-    echo -e "  前端服务 (8848)：${GREEN}● 运行中${NC}"
+  if lsof -i:8849 >/dev/null 2>&1; then
+    echo -e "  前端服务 (8849)：${GREEN}● 运行中${NC}"
   else
-    echo -e "  前端服务 (8848)：${RED}○ 已停止${NC}"
+    echo -e "  前端服务 (8849)：${RED}○ 已停止${NC}"
   fi
   echo -e "${CYAN}═══════════════════════════════${NC}\n"
 }

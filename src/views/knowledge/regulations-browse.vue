@@ -28,7 +28,9 @@ async function loadCategories() {
 async function loadRegulations() {
   listLoading.value = true;
   const cat = activeCategory.value
-    ? categories.value.flatMap(c => [c, ...(c.children ?? [])]).find(c => c.id === activeCategory.value)?.name
+    ? categories.value
+        .flatMap(c => [c, ...(c.children ?? [])])
+        .find(c => c.id === activeCategory.value)?.name
     : undefined;
   const res = await getRegulationList({
     page: currentPage.value,
@@ -84,34 +86,43 @@ onMounted(async () => {
       </div>
     </div>
 
-    <div class="kb-body" v-loading="loading">
+    <div v-loading="loading" class="kb-body">
       <!-- 左侧分类导航 -->
       <aside class="kb-sidebar">
         <div
           class="kb-cat-item"
           :class="{ active: activeCategory === null }"
           @click="selectCategory(null)"
-        >全部法规</div>
+        >
+          全部法规
+        </div>
         <template v-for="cat in categories" :key="cat.id">
           <div
             class="kb-cat-item kb-cat-level1"
             :class="{ active: activeCategory === cat.id }"
             @click="selectCategory(cat.id!)"
-          >{{ cat.name }}</div>
+          >
+            {{ cat.name }}
+          </div>
           <div
             v-for="sub in cat.children"
             :key="sub.id"
             class="kb-cat-item kb-cat-level2"
             :class="{ active: activeCategory === sub.id }"
             @click="selectCategory(sub.id!)"
-          >{{ sub.name }}</div>
+          >
+            {{ sub.name }}
+          </div>
         </template>
       </aside>
 
       <!-- 右侧法规列表 -->
-      <main class="kb-main" v-loading="listLoading">
+      <main v-loading="listLoading" class="kb-main">
         <div v-if="regulations.length === 0 && !listLoading" class="kb-empty">
-          <i class="i-ep:document" style="font-size:48px;color:var(--el-text-color-placeholder)" />
+          <i
+            class="i-ep:document"
+            style="font-size: 48px; color: var(--el-text-color-placeholder)"
+          />
           <p>暂无法规数据</p>
         </div>
         <div v-else class="kb-list">
@@ -127,10 +138,16 @@ onMounted(async () => {
             </div>
             <div class="kb-card-meta">
               <span><i class="i-ep:collection-tag" /> {{ item.category }}</span>
-              <span v-if="item.issueOrg"><i class="i-ep:office-building" /> {{ item.issueOrg }}</span>
-              <span v-if="item.effectDate"><i class="i-ep:calendar" /> 施行：{{ item.effectDate }}</span>
+              <span v-if="item.issueOrg"
+                ><i class="i-ep:office-building" /> {{ item.issueOrg }}</span
+              >
+              <span v-if="item.effectDate"
+                ><i class="i-ep:calendar" /> 施行：{{ item.effectDate }}</span
+              >
             </div>
-            <div v-if="item.summary" class="kb-card-summary">{{ item.summary }}</div>
+            <div v-if="item.summary" class="kb-card-summary">
+              {{ item.summary }}
+            </div>
           </div>
         </div>
         <el-pagination
@@ -198,13 +215,17 @@ onMounted(async () => {
   margin: 2px 4px;
   transition: all 0.15s;
 }
-.kb-cat-item:hover { background: var(--el-fill-color); }
+.kb-cat-item:hover {
+  background: var(--el-fill-color);
+}
 .kb-cat-item.active {
   background: var(--el-color-primary-light-9);
   color: var(--el-color-primary);
   font-weight: 600;
 }
-.kb-cat-level1 { font-weight: 500; }
+.kb-cat-level1 {
+  font-weight: 500;
+}
 .kb-cat-level2 {
   padding-left: 28px;
   font-size: 12px;
@@ -242,7 +263,7 @@ onMounted(async () => {
 }
 .kb-card:hover {
   border-color: var(--el-color-primary);
-  box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
   transform: translateY(-1px);
 }
 .kb-card-header {
@@ -278,7 +299,11 @@ onMounted(async () => {
   margin-bottom: 6px;
   flex-wrap: wrap;
 }
-.kb-card-meta span { display: flex; align-items: center; gap: 3px; }
+.kb-card-meta span {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
 .kb-card-summary {
   font-size: 13px;
   color: var(--el-text-color-regular);

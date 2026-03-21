@@ -22,11 +22,8 @@ const route = useRoute();
 const router = useRouter();
 const id = Number(route.params.id);
 
-// ── 权限 ──────────────────────────────────────────────────
-const isAdmin = computed(() => {
-  const roles = storageLocal().getItem<DataInfo<number>>(userKey)?.roles ?? [];
-  return roles.includes("admin") || roles.includes("superAdmin");
-});
+// ── 权限：来自管理页时显示编辑按钮 ──────────────────────────
+const fromManage = computed(() => route.query.from === 'manage');
 
 // ── 全屏 ──────────────────────────────────────────────────
 const isFullscreen = ref(false);
@@ -453,7 +450,7 @@ function scrollToAnchor(id: string) {
         </el-button>
       </el-tooltip>
       <el-button
-        v-if="isAdmin"
+        v-if="fromManage"
         type="primary"
         class="shrink-0 ml-2"
         @click="router.push(`/regulations/edit/${id}`)"

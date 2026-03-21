@@ -112,12 +112,31 @@ onMounted(loadFavorites);
         </div>
       </div>
     </div>
+    <!-- 底部导航 -->
+    <div class="mp-tabbar">
+      <button class="mp-nav-btn" @click="router.push('/mobile/home')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+        <span>首页</span>
+      </button>
+      <button class="mp-nav-btn" @click="router.push('/mobile/regulations')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>
+        <span>法规</span>
+      </button>
+      <button class="mp-nav-btn" @click="router.push('/mobile/knowledge')">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .65.73.45.75.45C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.65 0 .5-.6.5-.65V6c-.6-.45-1.25-.75-2-1zM21 18.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></svg>
+        <span>知识库</span>
+      </button>
+      <button class="mp-nav-btn active">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>
+        <span>我的</span>
+      </button>
+    </div>
   </div>
 </template>
 
 <style scoped>
 *{box-sizing:border-box}
-.mp-page{min-height:100vh;background:#f5f6fa;font-family:-apple-system,'PingFang SC',sans-serif;transition:background .3s,color .3s}
+.mp-page{min-height:100vh;background:#f5f6fa;font-family:-apple-system,'PingFang SC',sans-serif;transition:background .3s,color .3s;padding-bottom:70px}
 .mp-page.dark{background:#1a1a2e;color:#e0e0e0}
 .mp-header{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:8px;padding:0 12px;height:52px;background:#1a3a5c;box-shadow:0 2px 6px rgba(0,0,0,.2)}
 .mp-header span{flex:1;font-size:16px;font-weight:600;color:#fff;text-align:center}
@@ -158,4 +177,8 @@ onMounted(loadFavorites);
 .mp-unfav{width:44px;border:none;background:#fff8e1;color:#f57f17;font-size:18px;cursor:pointer;flex-shrink:0}
 .mp-page.dark .mp-unfav{background:#3a3a2e}
 .mp-unfav:active{background:#fce4ec;color:#e53935}
+.mp-tabbar{position:fixed;bottom:0;left:0;right:0;z-index:20;display:flex;background:#fff;border-top:1px solid #eee;box-shadow:0 -2px 8px rgba(0,0,0,.06);padding-bottom:env(safe-area-inset-bottom)}
+.mp-nav-btn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:8px 0;border:none;background:none;color:#999;font-size:11px;cursor:pointer}
+.mp-nav-btn.active{color:#1a3a5c}
+.mp-nav-btn:active{opacity:.7}
 </style>

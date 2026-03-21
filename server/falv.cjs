@@ -226,6 +226,17 @@ function createTables() {
       updateTime   INTEGER
     );
 
+    /* ── 知识库资源分类表 ── */
+    CREATE TABLE IF NOT EXISTS kb_categories (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      type       TEXT    NOT NULL,
+      name       TEXT    NOT NULL,
+      sort       INTEGER DEFAULT 0,
+      remark     TEXT,
+      createTime INTEGER
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_kb_cat_type_name ON kb_categories(type, name);
+
     /* ── 知识库表 ── */
     CREATE TABLE IF NOT EXISTS kb_books (
       id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, author TEXT, category TEXT,
@@ -477,6 +488,39 @@ function seedData() {
     console.log('[seed] regulation_categories 完成');
   }
 
+  // kb_categories 种子数据
+  if (!db.prepare('SELECT 1 FROM kb_categories LIMIT 1').get()) {
+    const ins = db.prepare('INSERT INTO kb_categories (type, name, sort, remark, createTime) VALUES (?, ?, ?, ?, ?)');
+    const t = db.transaction(rows => { for (const r of rows) ins.run(r.type, r.name, r.sort, r.remark, Date.now()); });
+    t([
+      // 书籍分类
+      { type: 'books', name: '专业技术', sort: 1, remark: '' },
+      { type: 'books', name: '安全管理', sort: 2, remark: '' },
+      { type: 'books', name: '操作规程', sort: 3, remark: '' },
+      { type: 'books', name: '培训教材', sort: 4, remark: '' },
+      { type: 'books', name: '法律法规', sort: 5, remark: '' },
+      { type: 'books', name: '其他',     sort: 6, remark: '' },
+      // 课件分类
+      { type: 'courseware', name: '安全培训', sort: 1, remark: '' },
+      { type: 'courseware', name: '技术培训', sort: 2, remark: '' },
+      { type: 'courseware', name: '操作规程', sort: 3, remark: '' },
+      { type: 'courseware', name: '应急演练', sort: 4, remark: '' },
+      { type: 'courseware', name: '其他',     sort: 5, remark: '' },
+      // 视频分类
+      { type: 'videos', name: '安全教育', sort: 1, remark: '' },
+      { type: 'videos', name: '操作示范', sort: 2, remark: '' },
+      { type: 'videos', name: '应急演练', sort: 3, remark: '' },
+      { type: 'videos', name: '事故案例', sort: 4, remark: '' },
+      { type: 'videos', name: '其他',     sort: 5, remark: '' },
+      // 音频分类
+      { type: 'audios', name: '安全广播', sort: 1, remark: '' },
+      { type: 'audios', name: '培训音频', sort: 2, remark: '' },
+      { type: 'audios', name: '应急通知', sort: 3, remark: '' },
+      { type: 'audios', name: '其他',     sort: 4, remark: '' },
+    ]);
+    console.log('[seed] kb_categories 完成');
+  }
+
   // falv_regulations 种子数据
   if (!db.prepare('SELECT 1 FROM falv_regulations LIMIT 1').get()) {
     const ins = db.prepare(`
@@ -526,9 +570,34 @@ createTables();
 try { db.prepare("ALTER TABLE menus ADD COLUMN roles TEXT DEFAULT ''").run(); } catch(e) {}
 // 迁移：给 kb_books 表加 duration 列（已有数据库兼容）
 try { db.prepare('ALTER TABLE kb_books ADD COLUMN duration INTEGER DEFAULT 0').run(); } catch(e) {}
+// 迁移：给 kb_categories 表加 parentId 列（已有数据库兼容）
+try { db.prepare('ALTER TABLE kb_categories ADD COLUMN parentId INTEGER DEFAULT 0').run(); } catch(e) {}
+// 迁移：将 regulation_categories 数据迁移到 kb_categories（type='regulations'）
+try {
+  const migrated = db.prepare("SELECT 1 FROM kb_categories WHERE type = 'regulations' LIMIT 1").get();
+  if (!migrated) {
+    const regCats = db.prepare('SELECT * FROM regulation_categories ORDER BY sort ASC, id ASC').all();
+    if (regCats.length) {
+      const ins = db.prepare('INSERT OR IGNORE INTO kb_categories (type, name, sort, remark, parentId, createTime) VALUES (?, ?, ?, ?, ?, ?)');
+      // 先插入一级分类，建立 id 映射
+      const idMap = {};
+      const roots = regCats.filter(r => !r.parentId || r.parentId === 0);
+      const children = regCats.filter(r => r.parentId && r.parentId !== 0);
+      for (const r of roots) {
+        const result = ins.run('regulations', r.name, r.sort ?? 0, r.remark ?? '', 0, r.createTime ?? Date.now());
+        idMap[r.id] = result.lastInsertRowid;
+      }
+      for (const r of children) {
+        const newParentId = idMap[r.parentId] ?? 0;
+        ins.run('regulations', r.name, r.sort ?? 0, r.remark ?? '', newParentId, r.createTime ?? Date.now());
+      }
+      console.log(`[migrate] regulation_categories -> kb_categories: ${regCats.length} 条已迁移`);
+    }
+  }
+} catch(e) { console.warn('[migrate] 法规分类迁移失败:', e.message); }
 seedData();
 
-// ─── 自动迁移：知识库菜单 ────────────────────────────────────────────────────
+// ─── 自动迁移：知识库菜单（仅首次初始化，之后完全不干预用户操作） ──────────
 try {
   // 静态路由顶级菜单（rank 1-27）
   const staticMenus = [
@@ -558,32 +627,33 @@ try {
   const ins = db.prepare(`INSERT OR IGNORE INTO menus(id,parentId,name,title,path,component,icon,rank,showLink) VALUES(?,?,?,?,?,?,?,?,1)`);
   const upd = db.prepare(`UPDATE menus SET title=?, icon=?, name=? WHERE id=? AND title LIKE 'menus.%'`);
   for (const m of staticMenus) {
-    ins.run(m.id, m.parentId, m.name, m.title, m.path, m.component, m.icon, m.rank);
+    // 只在不存在时插入（用户删除后不再恢复）
+    if (!db.prepare('SELECT 1 FROM menus WHERE id = ? LIMIT 1').get(m.id)) {
+      ins.run(m.id, m.parentId, m.name, m.title, m.path, m.component, m.icon, m.rank);
+    }
     upd.run(m.title, m.icon, m.name, m.id);
   }
 
-  // 确保知识库顶级菜单存在
-  db.prepare(`INSERT OR IGNORE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(700,NULL,'KnowledgeBase','知识库','/knowledge','','ri:book-2-line',29)`).run();
-  // 书籍 — 二级菜单直接显示浏览页，无三级
-  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(705,700,'KnowledgeBooks','书籍（PDF）','/knowledge/books','views/knowledge/books-browse','ri:file-pdf-2-line',20)`).run();
-  // 删除原三级菜单
-  db.prepare('DELETE FROM menus WHERE id IN (7051,7052,7061,7062,7071,7072,7081,7082)').run();
-  // 课件 — 二级直接显示浏览页
-  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(706,700,'KnowledgeCourseware','课件','/knowledge/courseware','views/knowledge/courseware-browse','ri:slideshow-2-line',30)`).run();
-  // 视频 — 二级直接显示浏览页
-  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(707,700,'KnowledgeVideos','视频','/knowledge/videos','views/knowledge/videos-browse','ri:video-line',40)`).run();
-  // 音频 — 二级直接显示浏览页
-  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(708,700,'KnowledgeAudios','音频','/knowledge/audios','views/knowledge/audios-browse','ri:headphone-line',50)`).run();
-  // 法律法规 — 顶级二级菜单，直接显示法规列表（参照 regulations/index.vue 风格）
-  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(709,700,'KnowledgeRegulations','法律法规','/knowledge/regulations','views/knowledge/regulations-list','ri:scales-line',60)`).run();
-  // 法律法规下：仅法规管理
-  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(7091,709,'KnowledgeRegulationsManage','法规管理','/knowledge/regulations/manage','views/knowledge/regulations-manage','ri:file-text-line',10)`).run();
-  // 各资源管理移到煤矿法律法规(id=600)下
-  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(7092,600,'KnowledgeBooksManage','书籍管理','/knowledge/books/manage','views/knowledge/books-manage','ri:file-pdf-2-line',20)`).run();
-  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(7093,600,'KnowledgeCoursewareManage','课件管理','/knowledge/courseware/manage','views/knowledge/courseware-manage','ri:slideshow-2-line',30)`).run();
-  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(7094,600,'KnowledgeVideosManage','视频管理','/knowledge/videos/manage','views/knowledge/videos-manage','ri:video-line',40)`).run();
-  db.prepare(`INSERT OR REPLACE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(7095,600,'KnowledgeAudiosManage','音频管理','/knowledge/audios/manage','views/knowledge/audios-manage','ri:headphone-line',50)`).run();
-  console.log('[migrate] 知识库菜单已同步');
+  // 确保知识库顶级菜单存在（仅首次：知识库根菜单不存在时才初始化）
+  if (!db.prepare('SELECT 1 FROM menus WHERE id = 700 LIMIT 1').get()) {
+    db.prepare(`INSERT OR IGNORE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(700,NULL,'KnowledgeBase','知识库','/knowledge','','ri:book-2-line',29)`).run();
+    db.prepare(`INSERT OR IGNORE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(705,700,'KnowledgeBooks','书籍（PDF）','/knowledge/books','views/knowledge/books-browse','ri:file-pdf-2-line',20)`).run();
+    db.prepare('DELETE FROM menus WHERE id IN (7051,7052,7061,7062,7071,7072,7081,7082)').run();
+    db.prepare(`INSERT OR IGNORE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(706,700,'KnowledgeCourseware','课件','/knowledge/courseware','views/knowledge/courseware-browse','ri:slideshow-2-line',30)`).run();
+    db.prepare(`INSERT OR IGNORE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(707,700,'KnowledgeVideos','视频','/knowledge/videos','views/knowledge/videos-browse','ri:video-line',40)`).run();
+    db.prepare(`INSERT OR IGNORE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(708,700,'KnowledgeAudios','音频','/knowledge/audios','views/knowledge/audios-browse','ri:headphone-line',50)`).run();
+    db.prepare(`INSERT OR IGNORE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(709,700,'KnowledgeRegulations','法律法规','/knowledge/regulations','views/knowledge/regulations-list','ri:scales-line',60)`).run();
+    db.prepare(`INSERT OR IGNORE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(7091,709,'KnowledgeRegulationsManage','法规管理','/knowledge/regulations/manage','views/knowledge/regulations-manage','ri:file-text-line',10)`).run();
+    db.prepare(`INSERT OR IGNORE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(7092,600,'KnowledgeBooksManage','书籍管理','/knowledge/books/manage','views/knowledge/books-manage','ri:file-pdf-2-line',20)`).run();
+    db.prepare(`INSERT OR IGNORE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(7093,600,'KnowledgeCoursewareManage','课件管理','/knowledge/courseware/manage','views/knowledge/courseware-manage','ri:slideshow-2-line',30)`).run();
+    db.prepare(`INSERT OR IGNORE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(7094,600,'KnowledgeVideosManage','视频管理','/knowledge/videos/manage','views/knowledge/videos-manage','ri:video-line',40)`).run();
+    db.prepare(`INSERT OR IGNORE INTO menus(id,parentId,name,title,path,component,icon,rank) VALUES(7095,600,'KnowledgeAudiosManage','音频管理','/knowledge/audios/manage','views/knowledge/audios-manage','ri:headphone-line',50)`).run();
+    console.log('[migrate] 知识库菜单首次初始化完成');
+  } else {
+    console.log('[migrate] 知识库菜单已存在，跳过初始化');
+  }
+  // 删除旧的资源分类管理菜单（兼容清理，只执行一次无害）
+  db.prepare('DELETE FROM menus WHERE id = 7096').run();
 } catch(e) { console.warn('[migrate] 知识库菜单同步失败:', e.message); }
 
 // ─── Express ─────────────────────────────────────────────────────────────────
@@ -608,6 +678,7 @@ require('./api/favorites.cjs')(app, db);
 require('./api/permission.cjs')(app, db);
 require('./api/ai.cjs')(app, db);
 require('./api/kb-resources.cjs')(app, db);
+require('./api/kb-categories.cjs')(app, db);
 require('./api/convert.cjs')(app, db);
 require('./api/watermark.cjs')(app, db);
 
@@ -615,6 +686,13 @@ app.get('/health', (_req, res) => {
   const info = db.prepare('SELECT sqlite_version() AS ver').get();
   res.json({ status: 'ok', sqlite: info.ver, db: DB_PATH, time: new Date().toISOString() });
 });
+
+// PDF.js viewer 静态托管
+const pdfJsDir = path.join(__dirname, 'pdfjs');
+if (fs.existsSync(pdfJsDir)) {
+  app.use('/pdfjs', express.static(pdfJsDir));
+  console.log('[falv] PDF.js viewer 已挂载：/pdfjs/web/viewer.html');
+}
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`[falv] SQLite 数据库：${DB_PATH}`);
